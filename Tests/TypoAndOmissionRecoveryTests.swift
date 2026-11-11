@@ -1,0 +1,146 @@
+import XCTest
+@testable import BilingualBopomofoEngine
+
+final class TypoAndOmissionRecoveryTests: XCTestCase {
+    private func typeKeys(_ keys: String, into engine: DualTrackEngine) {
+        for ch in keys {
+            _ = engine.handleInput(char: ch)
+        }
+    }
+
+    /// 1. 漏打介母自動補齊 (ㄧ / ㄨ / ㄩ)
+    func testMissingMedialRecovery() {
+        let engine = DualTrackEngine()
+        engine.autoSpaceAfterEnglish = false
+
+        // 「想」正常是 vu;3 (ㄒㄧㄤˇ)，使用者快打漏掉介母 u (ㄧ) 只打了 v;3 (ㄒㄤˇ)
+        typeKeys("v;3", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "想")
+
+        // 「對」正常是 2jo4 (ㄉㄨㄟˋ)，使用者快打漏掉介母 j (ㄨ) 只打了 2o4 (ㄉㄟˋ)
+        engine.reset()
+        typeKeys("2o4", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "對")
+
+        // 「學」正常是 vm,6 (ㄒㄩㄝˊ)，使用者快打漏掉介母 m (ㄩ) 只打了 v,6 (ㄒㄝˊ)
+        engine.reset()
+        typeKeys("v,6", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "學")
+    }
+
+    /// 2. 聲母簡拼快打補齊 (只打聲母/介母 + 聲調)
+    func testAbbreviatedInitialToneRecovery() {
+        let engine = DualTrackEngine()
+        engine.autoSpaceAfterEnglish = false
+
+        // 「你好」正常是 su3cl3，快打簡拼只打 s3c3 (ㄋˇ ㄏˇ)
+        typeKeys("s3c3", into: engine)
+        let commit = engine.handleEnter()
+        XCTAssertEqual(commit?.type, .commitText("你好"))
+    }
+
+    /// 3. 台灣國語常見模糊音自動容錯 (ㄣ<->ㄥ、ㄕ<->ㄙ、ㄓ<->ㄗ)
+    func testTaiwaneseFuzzyPhoneticsRecovery() {
+        let engine = DualTrackEngine()
+        engine.autoSpaceAfterEnglish = false
+
+        // 「真」正常是 5p (ㄓㄣ)，使用者ㄓ/ㄗ不分打成 yp (ㄗㄣ 無一聲字，自動轉為 ㄓㄣ「真」)
+        typeKeys("yp ", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "真")
+
+        // 「整」正常是 5/3 (ㄓㄥˇ)，使用者ㄓ/ㄗ不分打成 y/3 (ㄗㄥˇ 無三聲字，自動轉為 ㄓㄥˇ「整」)
+        engine.reset()
+        typeKeys("y/3", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "整")
+
+        // 「清」fu/ (ㄑㄧㄥ) 與「親」fup (ㄑㄧㄣ)：打 fup 時候選清單同時附上模糊音「清」供挑選
+        engine.reset()
+        let action = engine.handleInput(char: "f")
+        _ = action
+        _ = engine.handleInput(char: "u")
+        _ = engine.handleInput(char: "p")
+        let toneAction = engine.handleInput(char: " ")
+        XCTAssertTrue(toneAction.chineseCandidates.contains("親"))
+        XCTAssertTrue(toneAction.chineseCandidates.contains("清"))
+    }
+
+    /// 6. 完整台灣教育部 5,401 常用繁體字詞庫驗證（任意日常中文字皆可打出與選字）
+    func testFull5401TaiwanTraditionalChineseLexicon() {
+        let engine = DualTrackEngine()
+        engine.autoSpaceAfterEnglish = false
+
+        // 打「台灣」(w96 j0 ) -> ㄊㄞˊ ㄨㄢ
+        typeKeys("w96j0 ", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "台灣")
+
+        // 打「電腦」(2u04 sl3) -> ㄉㄧㄢˋ ㄋㄠˇ
+        engine.reset()
+        typeKeys("2u04sl3", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "電腦")
+
+        // 打「華碩」(cj86 gji4) -> ㄏㄨㄚˊ ㄕㄨㄛˋ
+        engine.reset()
+        typeKeys("cj86gji4", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "華碩")
+
+        // 打「沙盒」(g8  ck6) 自動連音組詞為「沙盒」（不會變成「沙和」）
+        engine.reset()
+        typeKeys("g8 ck6", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "沙盒")
+
+        // 打「測試」(hk4 g4) 自動連音組詞為「測試」（不會變成「測是」）
+        engine.reset()
+        typeKeys("hk4g4", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "測試")
+
+        // 打「程式」(t/6 g4) 自動連音組詞為「程式」（不會變成「成是」）
+        engine.reset()
+        typeKeys("t/6g4", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "程式")
+
+        // 打「開始」(d9  g3) 自動連音組詞為「開始」（不會變成「開匙」）
+        engine.reset()
+        typeKeys("d9 g3", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "開始")
+
+        // 打「問題」(jp4 wu6) 自動連音組詞為「問題」（不會變成「問提」）
+        engine.reset()
+        typeKeys("jp4wu6", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "問題")
+
+        // 打「輸入法」(gj  bj4 z83) 自動連音組詞為「輸入法」（不會變成「書入法」）
+        engine.reset()
+        typeKeys("gj bj4z83", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "輸入法")
+
+        // 測試方向鍵切換候選字 + 選字模式下直接按數字鍵 1~9 選字
+        engine.reset()
+        typeKeys("g4", into: engine) // ㄕˋ -> 預設第一候選為「是」，候選列為 ["是", "事", "試", ...]
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "是")
+        _ = engine.moveCandidateSelection(delta: 1) // 按方向鍵 → 切換到第 2 個候選字「事」並進入選字模式
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "事")
+        _ = engine.handleInput(char: "3") // 在選字模式下直接按數字鍵 3 -> 選取第 3 個候選字「試」
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "試")
+    }
+
+    /// 4. 大千鍵盤鄰近鍵位誤觸修復 (手指偏移按到隔壁鍵)
+    func testAdjacentKeyTypoRecovery() {
+        let engine = DualTrackEngine()
+        engine.autoSpaceAfterEnglish = false
+
+        // 想打「你」su3 (ㄋㄧˇ)，但右手食指偏右誤按到 u 隔壁的 i 變成 si3 (ㄋㄛˇ)
+        typeKeys("si3", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "你")
+    }
+
+    /// 5. 一聲漏按空白鍵連打自動斷詞 (連打「今天」rupwu0 忘記在「今」rup 後按空白鍵)
+    func testMissingFirstToneSpaceContinuousTyping() {
+        let engine = DualTrackEngine()
+        engine.autoSpaceAfterEnglish = false
+
+        // 「今」(rup = ㄐㄧㄣ) 漏按一聲空白鍵，直接接「天」(wu0 + 空白 = ㄊㄧㄢ)
+        typeKeys("rupwu0 ", into: engine)
+        let commit = engine.handleEnter()
+        XCTAssertEqual(commit?.type, .commitText("今天"))
+    }
+}

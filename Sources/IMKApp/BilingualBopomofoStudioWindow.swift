@@ -1,0 +1,830 @@
+import AppKit
+import SwiftUI
+import CoreML
+import Carbon
+import BilingualBopomofoEngine
+
+public enum StudioNavigationTab: String, CaseIterable, Identifiable, Hashable {
+    case general = "一般"
+    case vocabulary = "詞彙"
+    case learning = "學習"
+    case tryIt = "試打"
+    case about = "關於"
+
+    public var id: String { rawValue }
+
+    public var symbolName: String {
+        switch self {
+        case .general: return "gearshape"
+        case .vocabulary: return "character.book.closed"
+        case .learning: return "brain"
+        case .tryIt: return "keyboard"
+        case .about: return "info.circle"
+        }
+    }
+}
+
+public enum InputMethodStatus: Equatable {
+    case notInstalled, installedNotEnabled, ready
+}
+
+@MainActor
+public final class StudioViewModel: ObservableObject {
+    public let engine: DualTrackEngine
+    public let floatingController: FloatingCandidateController
+    public let shiftDetector: ShiftTapDetector
+    public let meowBouncer: MeowBouncer
+
+    // `--tab=<case>` opens a specific page (e.g. `--tab=vocabulary`), handy for deep links and screenshots.
+    @Published public var selectedTab: StudioNavigationTab = StudioNavigationTab.allCases.first {
+        CommandLine.arguments.contains("--tab=\($0)")
+    } ?? .general
+    @Published public var hudState: FloatingCandidateState
+    @Published public var committedCanvasText: String = ""
+    @Published public var rawKeystrokeLog: String = ""
+    @Published public var statusBannerMessage: String = "點一下輸入框開始打字。"
+
+    /// Persisted and shared with the input method, which re-reads it on activation.
+    @Published public var settings: MixduoSettings {
+        didSet {
+            settings.save()
+            settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
+            refreshTelemetry()
+        }
+    }
+
+    @Published public var updateStatusText: String = ""
+    @Published public var availableUpdateURL: URL?
+    public let appVersion: String = {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return b.map { "\(v) (\($0))" } ?? v
+    }()
+
+    public func checkForUpdates() {
+        updateStatusText = "檢查中…"
+        availableUpdateURL = nil
+        UserDefaults.standard.set(Date(), forKey: MixduoSettings.lastUpdateCheckKey)
+        Task { @MainActor in
+            show(await UpdateChecker.check(feedURLText: MixduoSettings.updateFeedURL, currentVersion: MixduoSettings.currentVersion))
+        }
+    }
+
+    public func autoCheckForUpdatesIfDue() {
+        Task { @MainActor in
+            if let result = await MixduoSettings.autoCheckIfDue() { show(result) }
+        }
+    }
+
+    private func show(_ result: UpdateCheckResult) {
+        switch result {
+        case .upToDate: updateStatusText = "已是最新版本"
+        case .available(let info):
+            updateStatusText = "有新版本 \(info.version)"
+            availableUpdateURL = info.downloadURL
+        case .failed(let msg): updateStatusText = msg
+        }
+    }
+    @Published public var totalEvaluations: Int = 0
+    @Published public var cacheHits: Int = 0
+    @Published public var aneInvocations: Int = 0
+    @Published public var cacheCount: Int = 0
+
+    // Real learned data from LocalHabitLearner (same file the input method writes).
+    @Published public var habitualSentences: [LocalHabitLearner.HabitualSentenceRecord] = []
+    @Published public var excludedWords: [String] = []
+
+    // Custom Phrase Manager state
+    @Published public var customChineseList: [(reading: String, phrase: String)] = []
+    @Published public var customEnglishList: [(word: String, frequency: Int)] = []
+    @Published public var customSnippetsList: [(trigger: String, expansion: String)] = []
+
+    // Installation status
+    @Published public var inputMethodStatus: InputMethodStatus = .notInstalled
+    public var isInstalledInUserLibrary: Bool { inputMethodStatus != .notInstalled }
+    @Published public var installFeedbackMessage: String = ""
+
+    public init(
+        engine: DualTrackEngine = DualTrackEngine(),
+        floatingController: FloatingCandidateController = FloatingCandidateController(),
+        shiftDetector: ShiftTapDetector = ShiftTapDetector(policy: .singleTapEitherShift),
+        meowBouncer: MeowBouncer = MeowBouncer()
+    ) {
+        self.engine = engine
+        self.floatingController = floatingController
+        self.shiftDetector = shiftDetector
+        self.meowBouncer = meowBouncer
+        self.hudState = floatingController.state
+        self.settings = MixduoSettings.load()
+        settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
+
+        engine.customPhraseManager.registerEnglishWords(into: engine.englishTrie)
+        refreshCustomLists()
+        refreshHabits()
+        refreshTelemetry()
+        checkInstallationStatus()
+        autoCheckForUpdatesIfDue()
+    }
+
+    // MARK: - Learned Habits
+
+    public func refreshHabits() {
+        habitualSentences = engine.habitLearner.habitualSentences.values
+            .sorted { $0.lastUsedTimestamp > $1.lastUsedTimestamp }
+        excludedWords = engine.habitLearner.excludedWords.sorted()
+    }
+
+    private func persistHabits() {
+        do {
+            try engine.habitLearner.save(to: LocalHabitLearner.defaultStorageURL())
+        } catch {
+            statusBannerMessage = "儲存學習資料失敗：\(error.localizedDescription)"
+        }
+        refreshHabits()
+    }
+
+    public func removeHabitualSentence(_ sentence: String) {
+        engine.habitLearner.removeHabitualSentence(sentence)
+        persistHabits()
+    }
+
+    public func clearAllHabitualSentences() {
+        engine.habitLearner.clearAllHabitualSentences()
+        persistHabits()
+    }
+
+    public func addExcludedWord(_ word: String) {
+        let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        engine.habitLearner.addExcludedWord(trimmed)
+        persistHabits()
+    }
+
+    public func removeExcludedWord(_ word: String) {
+        engine.habitLearner.removeExcludedWord(word)
+        persistHabits()
+    }
+
+    public func refreshTelemetry() {
+        totalEvaluations = engine.lifecycleManager.totalEvaluations
+        cacheHits = engine.lifecycleManager.cacheHits
+        aneInvocations = engine.lifecycleManager.aneInvocations
+        cacheCount = engine.lifecycleManager.cache.count
+    }
+
+    public func refreshCustomLists() {
+        var zhItems: [(reading: String, phrase: String)] = []
+        for (reading, phrases) in engine.customPhraseManager.chinesePhrases.sorted(by: { $0.key < $1.key }) {
+            for phrase in phrases {
+                zhItems.append((reading: reading, phrase: phrase))
+            }
+        }
+        customChineseList = zhItems
+
+        customEnglishList = engine.customPhraseManager.englishWords
+            .map { (word: $0.key, frequency: $0.value) }
+            .sorted { $0.frequency > $1.frequency }
+
+        customSnippetsList = engine.customPhraseManager.snippets
+            .map { (trigger: $0.key, expansion: $0.value) }
+            .sorted { $0.trigger < $1.trigger }
+    }
+
+    // MARK: - Sandbox Key Handling
+
+    public func processCharacter(_ char: Character, isShiftPressed: Bool = false, isCtrlPressed: Bool = false) {
+        if hudState.meowShieldLocked {
+            statusBannerMessage = "🐾 鍵盤目前受喵喵守門員保護鎖定中，請點擊解鎖或按 ⌥ Option + Esc。"
+            return
+        }
+
+        rawKeystrokeLog.append(char == " " ? "␣" : String(char))
+        let action = engine.handleInput(char: char, isShiftPressed: isShiftPressed, isCtrlPressed: isCtrlPressed)
+        applyEngineAction(action)
+        refreshTelemetry()
+    }
+
+    public func processLeftArrow(isShiftPressed: Bool = false) {
+        guard !hudState.meowShieldLocked else { return }
+        if let action = engine.handleLeftArrow(isShiftPressed: isShiftPressed) {
+            applyEngineAction(action)
+            updateCursorOrSelectionBanner()
+        }
+    }
+
+    public func processRightArrow(isShiftPressed: Bool = false) {
+        guard !hudState.meowShieldLocked else { return }
+        if let action = engine.handleRightArrow(isShiftPressed: isShiftPressed) {
+            applyEngineAction(action)
+            updateCursorOrSelectionBanner()
+        }
+    }
+
+    public func processDownArrow() {
+        guard !hudState.meowShieldLocked else { return }
+        if let action = engine.handleDownArrow() {
+            applyEngineAction(action)
+            updateCursorOrSelectionBanner()
+        }
+    }
+
+    public func processUpArrow() {
+        guard !hudState.meowShieldLocked else { return }
+        if let action = engine.handleUpArrow() {
+            applyEngineAction(action)
+            updateCursorOrSelectionBanner()
+        }
+    }
+
+    public func processEscape() {
+        guard !hudState.meowShieldLocked else { return }
+        if let action = engine.handleEscape() {
+            applyEngineAction(action)
+            if engine.committedChineseSegments.isEmpty && engine.rawInputBuffer.isEmpty {
+                statusBannerMessage = "已清空組字區。"
+            } else {
+                statusBannerMessage = "已關閉選字窗 / 清除未完成注音，保留組字區文字：「\(engine.committedChineseSegments.joined())」"
+            }
+        } else {
+            clearSandbox()
+        }
+    }
+
+    private func updateCursorOrSelectionBanner() {
+        if let range = engine.selectionRange, range.upperBound <= engine.committedChineseSegments.count {
+            let marked = engine.committedChineseSegments[range].joined()
+            statusBannerMessage = "🖍️ 圈詞加詞模式：已框選「\(marked)」，按 Enter 即可一鍵加入個人詞庫！"
+        } else if engine.mode == .candidateSelecting, !engine.activeCandidates.isEmpty {
+            let idx = engine.selectedCandidateIndex
+            let pageIdx = engine.candidatePageIndex + 1
+            let totalPages = max(1, engine.totalCandidatePages)
+            let pageRel = engine.currentPageSelectedIndex + 1
+            let chosen = engine.activeCandidates[idx]
+            statusBannerMessage = "🎯 選字模式（第 \(pageIdx)/\(totalPages) 頁）：目前選取 [\(pageRel). \(chosen)]（按 1~9 選字、Space 換下一頁、Esc 返回組字）"
+        } else if !engine.committedChineseSegments.isEmpty {
+            let targetIdx = engine.cursorIndex > 0 ? min(engine.cursorIndex - 1, engine.committedChineseSegments.count - 1) : 0
+            let targetChar = engine.committedChineseSegments[targetIdx]
+            statusBannerMessage = "⬅️➡️ 組字游標已移至「\(targetChar)」（位置 \(engine.cursorIndex)/\(engine.committedChineseSegments.count)）：按 ↓ 開啟該字選字窗，或按 Shift+←/→ 圈詞加詞。"
+        }
+    }
+
+    public func processTab() {
+        guard !hudState.meowShieldLocked else { return }
+        rawKeystrokeLog.append("⇥")
+        if let action = engine.handleTab() {
+            applyEngineAction(action)
+        }
+        refreshTelemetry()
+    }
+
+    public func processEnter() {
+        guard !hudState.meowShieldLocked else { return }
+        rawKeystrokeLog.append("⏎")
+        let hadSelection = engine.selectionRange != nil
+        if let action = engine.handleEnter() {
+            applyEngineAction(action)
+            if hadSelection, let added = engine.lastAddedCustomPhrase {
+                refreshCustomLists()
+                statusBannerMessage = "✨ 現場圈詞成功！已將「\(added)」加入個人詞庫，下次連打自動優先配詞。"
+            }
+        }
+        refreshTelemetry()
+    }
+
+    public func processBackspace() {
+        guard !hudState.meowShieldLocked else { return }
+        if !rawKeystrokeLog.isEmpty {
+            rawKeystrokeLog.removeLast()
+        }
+        if !engine.rawInputBuffer.isEmpty || !engine.committedChineseSegments.isEmpty {
+            let action = engine.handleBackspace()
+            applyEngineAction(action)
+        } else if !committedCanvasText.isEmpty {
+            committedCanvasText.removeLast()
+        }
+        refreshTelemetry()
+    }
+
+    public func clearSandbox() {
+        engine.reset()
+        meowBouncer.unlock()
+        floatingController.setMeowShieldLocked(false)
+        _ = floatingController.applyCompositionUpdate(composingText: "")
+        hudState = floatingController.state
+        committedCanvasText = ""
+        rawKeystrokeLog = ""
+        statusBannerMessage = "已清空沙盒緩衝區（支援全台 5,401 常用繁體字與大千注音盲打）。"
+    }
+
+    public func selectCandidate(at index: Int) {
+        guard let action = engine.selectCandidateByIndex(index, exitSelectingMode: true) else { return }
+        _ = floatingController.applyCompositionUpdate(
+            composingText: action.displayText,
+            englishPrediction: action.englishPrediction,
+            chineseCandidates: action.chineseCandidates,
+            selectedCandidateIndex: engine.selectedCandidateIndex,
+            aiReranked: hudState.aiRerankedBadgeVisible
+        )
+        hudState = floatingController.state
+        let chosen = action.chineseCandidates[index]
+        statusBannerMessage = "✅ 已手動選字：「\(chosen)」（已自動記錄至本機個人習慣學習器）"
+    }
+
+    public func moveCandidateSelection(delta: Int) {
+        guard let action = engine.moveCandidateSelection(delta: delta) else { return }
+        _ = floatingController.applyCompositionUpdate(
+            composingText: action.displayText,
+            englishPrediction: action.englishPrediction,
+            chineseCandidates: action.chineseCandidates,
+            selectedCandidateIndex: engine.selectedCandidateIndex,
+            aiReranked: hudState.aiRerankedBadgeVisible
+        )
+        hudState = floatingController.state
+        let idx = engine.selectedCandidateIndex
+        let chosen = action.chineseCandidates[idx]
+        statusBannerMessage = "🎯 選字模式：目前選取 [\(idx + 1). \(chosen)]（可繼續按方向鍵切換，或直接按數字鍵 1~9 選字）"
+    }
+
+    private func applyEngineAction(_ action: EngineAction) {
+        switch action.type {
+        case .passThrough:
+            break
+        case .commitText(let text):
+            committedCanvasText += text
+            _ = floatingController.applyCommit(text: text)
+            hudState = floatingController.state
+            if action.aiReranked {
+                statusBannerMessage = "✨ 已透過 Apple Silicon ANE 語境推論自動完成同音字校正並上屏：「\(text)」"
+            } else {
+                statusBannerMessage = "已上屏文字：「\(text)」"
+            }
+        case .updateComposition, .showCandidates:
+            _ = floatingController.applyCompositionUpdate(
+                composingText: action.displayText,
+                englishPrediction: action.englishPrediction,
+                chineseCandidates: action.chineseCandidates,
+                selectedCandidateIndex: engine.selectedCandidateIndex,
+                aiReranked: action.aiReranked
+            )
+            hudState = floatingController.state
+            if action.aiReranked {
+                statusBannerMessage = "已依前後文修正同音字。"
+            }
+        }
+    }
+
+    // MARK: - One-Click Scenario Simulations
+
+    public func runScenarioAISelectZai() {
+        clearSandbox()
+        let sequence = "vu;3fu/ tj3y94cjo6286ji3"
+        for ch in sequence {
+            processCharacter(ch)
+        }
+        statusBannerMessage = "✨ 情境演示：`vu;3fu/ tj3y94cjo6286ji3` → 「想清楚再回答我」（傳統詞頻第一順位為「在」，AI 依前後文自動校正為「再」）"
+    }
+
+    public func runScenarioAISelectDai() {
+        clearSandbox()
+        let sequence = "tj ap6294ul4g3"
+        for ch in sequence {
+            processCharacter(ch)
+        }
+        statusBannerMessage = "✨ 情境演示：`tj ap6294ul4g3` → 「出門帶鑰匙」（傳統詞頻第一順位為「戴」，AI 依「鑰匙」語境自動校正為「帶」）"
+    }
+
+    public func runScenarioEnglishTabCompletion() {
+        clearSandbox()
+        for ch in "deve" {
+            processCharacter(ch)
+        }
+        processTab()
+        statusBannerMessage = "⇥ 情境演示：輸入 `deve` 即時預測 `development`，按下 `Tab` 一鍵補完並自動補空白！"
+    }
+
+    public func runScenarioSmartNumericDate() {
+        clearSandbox()
+        for ch in "5/4" {
+            processCharacter(ch)
+        }
+        processEnter()
+        committedCanvasText += " "
+        for ch in "1930" {
+            processCharacter(ch)
+        }
+        processEnter()
+        statusBannerMessage = "🔢 情境演示：輸入 `5/4` 與 `1930` 自動識別為日期與數值，不會誤變成注音「ㄓㄥˋ」或「ㄅㄞˇ」！"
+    }
+
+    public func runScenarioInvertedBopomofo() {
+        clearSandbox()
+        for ch in "ij3" {
+            processCharacter(ch)
+        }
+        statusBannerMessage = "🔧 情境演示：雙手打反輸入 `ij3`（先按韻母 ㄛ 再按介母 ㄨ），自動正規化重排為 `ㄨㄛˇ` → 「我」！"
+    }
+
+    public func triggerMeowBouncerSimulation() {
+        let baseTime: TimeInterval = 1000.0
+        let mashKeys: [Character] = ["q", "w", "e", "a", "s", "d"]
+        for (idx, key) in mashKeys.enumerated() {
+            let decision = meowBouncer.processKey(char: key, timestamp: baseTime + Double(idx) * 0.015)
+            if case .locked = decision {
+                floatingController.setMeowShieldLocked(true)
+                hudState = floatingController.state
+                statusBannerMessage = "🐾 已觸發喵喵守門員鎖定！偵測到 180ms 內異常密集相鄰按鍵。"
+                break
+            }
+        }
+    }
+
+    public func unlockMeowBouncer() {
+        _ = meowBouncer.unlock()
+        floatingController.setMeowShieldLocked(false)
+        hudState = floatingController.state
+        statusBannerMessage = "已解除喵喵守門員鍵盤鎖定。"
+    }
+
+    // MARK: - Custom Phrase & Snippet Mutations
+
+    public func addChinesePhrase(reading: String, phrase: String) {
+        let trimmedReading = reading.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPhrase = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedReading.isEmpty, !trimmedPhrase.isEmpty else { return }
+        engine.customPhraseManager.addCustomChinesePhrase(reading: trimmedReading, phrase: trimmedPhrase)
+        persistVocabulary()
+    }
+
+    public func deleteChinesePhrase(reading: String, phrase: String) {
+        var currentPhrases = engine.customPhraseManager.chinesePhrases
+        if var list = currentPhrases[reading] {
+            list.removeAll { $0 == phrase }
+            if list.isEmpty {
+                currentPhrases.removeValue(forKey: reading)
+            } else {
+                currentPhrases[reading] = list
+            }
+        }
+        reloadCustomPhraseStore(
+            chinesePhrases: currentPhrases,
+            englishWords: engine.customPhraseManager.englishWords,
+            snippets: engine.customPhraseManager.snippets
+        )
+    }
+
+    public func addEnglishWord(word: String, frequency: Int) {
+        let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        engine.customPhraseManager.addCustomEnglishWord(trimmed, frequency: max(1, frequency), into: engine.englishTrie)
+        persistVocabulary()
+    }
+
+    public func deleteEnglishWord(word: String) {
+        var currentEnglish = engine.customPhraseManager.englishWords
+        currentEnglish.removeValue(forKey: word)
+        reloadCustomPhraseStore(
+            chinesePhrases: engine.customPhraseManager.chinesePhrases,
+            englishWords: currentEnglish,
+            snippets: engine.customPhraseManager.snippets
+        )
+    }
+
+    public func addSnippet(trigger: String, expansion: String) {
+        let trimmedTrigger = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedExpansion = expansion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTrigger.isEmpty, !trimmedExpansion.isEmpty else { return }
+        engine.customPhraseManager.addSnippet(trigger: trimmedTrigger, expansion: trimmedExpansion)
+        persistVocabulary()
+    }
+
+    public func deleteSnippet(trigger: String) {
+        var currentSnippets = engine.customPhraseManager.snippets
+        currentSnippets.removeValue(forKey: trigger)
+        reloadCustomPhraseStore(
+            chinesePhrases: engine.customPhraseManager.chinesePhrases,
+            englishWords: engine.customPhraseManager.englishWords,
+            snippets: currentSnippets
+        )
+    }
+
+    private func reloadCustomPhraseStore(
+        chinesePhrases: [String: [String]],
+        englishWords: [String: Int],
+        snippets: [String: String]
+    ) {
+        struct MirrorStore: Codable {
+            var chinesePhrases: [String: [String]]
+            var englishWords: [String: Int]
+            var snippets: [String: String]
+        }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bilingual_bopomofo_custom_\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        do {
+            let data = try JSONEncoder().encode(
+                MirrorStore(chinesePhrases: chinesePhrases, englishWords: englishWords, snippets: snippets)
+            )
+            try data.write(to: tempURL, options: .atomic)
+            try engine.customPhraseManager.load(from: tempURL)
+            try engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
+            refreshCustomLists()
+        } catch {
+            statusBannerMessage = "更新詞庫時發生錯誤：\(error.localizedDescription)"
+        }
+    }
+
+    private func persistVocabulary() {
+        do {
+            try engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
+        } catch {
+            statusBannerMessage = "儲存詞庫失敗：\(error.localizedDescription)"
+        }
+        refreshCustomLists()
+    }
+
+    public func exportCustomPhrasesToDefaultLocation() -> String {
+        do {
+            try engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
+            return "已成功儲存至 \(CustomPhraseManager.defaultFileURL.path)"
+        } catch {
+            return "儲存失敗：\(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Installation Check & Action
+
+    public var userInputMethodsAppURL: URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return home
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Input Methods", isDirectory: true)
+            .appendingPathComponent("Mixduo.app", isDirectory: true)
+    }
+
+    static let inputModeID = "com.mixduo.inputmethod.Mixduo.zhuyin"
+
+    public func checkInstallationStatus() {
+        guard FileManager.default.fileExists(atPath: userInputMethodsAppURL.path) else {
+            inputMethodStatus = .notInstalled
+            return
+        }
+        let enabled = Self.findInputSource().map { source -> Bool in
+            guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled) else { return false }
+            return CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(raw).takeUnretainedValue())
+        } ?? false
+        inputMethodStatus = enabled ? .ready : .installedNotEnabled
+    }
+
+    /// Filtering TISCreateInputSourceList by ID is unreliable (returns nothing at times), so scan and match manually.
+    static func findInputSource() -> TISInputSource? {
+        let all = (TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource]) ?? []
+        return all.first { source in
+            guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return false }
+            return (Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String) == inputModeID
+        }
+    }
+
+    public func openKeyboardSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Registers the copied bundle with Text Input Sources so it appears in the input menu without logging out.
+    private func registerAndEnableInputSource(at url: URL) -> String {
+        guard TISRegisterInputSource(url as CFURL) == noErr else { return "\n⚠️ 無法自動登錄，請登出後再登入。" }
+        guard let source = Self.findInputSource(), TISEnableInputSource(source) == noErr else {
+            return "\n⚠️ 已登錄，請至「系統設定 > 鍵盤 > 輸入方式」手動加入「Mixduo」。"
+        }
+        checkInstallationStatus()
+        return "\n已加入選單列輸入法，切換到「Mixduo」即可使用。"
+    }
+
+    public func installToUserInputMethods() {
+        let fm = FileManager.default
+        let targetURL = userInputMethodsAppURL
+        let parentDir = targetURL.deletingLastPathComponent()
+
+        do {
+            try fm.createDirectory(at: parentDir, withIntermediateDirectories: true)
+
+            // Only ever install from this running bundle, never from a path found elsewhere on disk.
+            let bundleURL = Bundle.main.bundleURL
+            if bundleURL.pathExtension == "app" && bundleURL.standardizedFileURL != targetURL.standardizedFileURL {
+                // Copy beside the target first, then swap, so a failed copy never leaves the user without Mixduo.
+                let staging = parentDir.appendingPathComponent(".Mixduo-\(UUID().uuidString).app", isDirectory: true)
+                try fm.copyItem(at: bundleURL, to: staging)
+                if fm.fileExists(atPath: targetURL.path) {
+                    _ = try fm.replaceItemAt(targetURL, withItemAt: staging)
+                } else {
+                    try fm.moveItem(at: staging, to: targetURL)
+                }
+                checkInstallationStatus()
+                installFeedbackMessage = "已安裝。"
+                installFeedbackMessage += registerAndEnableInputSource(at: targetURL)
+                return
+            }
+
+            checkInstallationStatus()
+            if isInstalledInUserLibrary {
+                installFeedbackMessage = "已經安裝過了。"
+            } else {
+                installFeedbackMessage = "找不到安裝來源，請從 Mixduo.app 開啟本視窗再安裝。"
+            }
+        } catch {
+            installFeedbackMessage = "安裝發生錯誤：\(error.localizedDescription)"
+        }
+    }
+}
+
+// MARK: - AppKit Key Capture View for Sandbox
+
+struct SandboxKeyCaptureTextView: NSViewRepresentable {
+    @ObservedObject var viewModel: StudioViewModel
+
+    func makeNSView(context: Context) -> SandboxInteractiveNSView {
+        let view = SandboxInteractiveNSView()
+        view.viewModel = viewModel
+        return view
+    }
+
+    func updateNSView(_ nsView: SandboxInteractiveNSView, context: Context) {
+        nsView.viewModel = viewModel
+        nsView.needsDisplay = true
+    }
+}
+
+@MainActor
+final class SandboxInteractiveNSView: NSView {
+    weak var viewModel: StudioViewModel?
+
+    /// 實體大千鍵盤硬體 KeyCode 映射表：即使使用者當前的 macOS 系統輸入法停留在內建注音或開啟 Caps Lock，在沙盒內也能直接盲打所有大千注音與英文
+    private static let hardwareDaQianKeyMap: [UInt16: Character] = [
+        18: "1", 19: "2", 20: "3", 21: "4", 23: "5", 22: "6", 26: "7", 28: "8", 25: "9", 29: "0", 27: "-",
+        12: "q", 13: "w", 14: "e", 15: "r", 17: "t", 16: "y", 32: "u", 34: "i", 31: "o", 35: "p",
+        0: "a", 1: "s", 2: "d", 3: "f", 5: "g", 4: "h", 38: "j", 40: "k", 37: "l", 41: ";",
+        6: "z", 7: "x", 8: "c", 9: "v", 11: "b", 45: "n", 46: "m", 43: ",", 47: ".", 44: "/",
+        49: " ", 50: "`", 33: "[", 30: "]", 39: "'", 42: "\\"
+    ]
+
+    private static let optionNumberRankMap: [UInt16: Int] = [
+        18: 0, 19: 1, 20: 2, 21: 3, 23: 4, 22: 5, 26: 6, 28: 7, 25: 8
+    ]
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let window = self.window else { return }
+            window.makeFirstResponder(self)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        needsDisplay = true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard let vm = viewModel else {
+            super.keyDown(with: event)
+            return
+        }
+
+        let isOption = event.modifierFlags.contains(.option)
+        let isShift = event.modifierFlags.contains(.shift)
+        let isCtrl = event.modifierFlags.contains(.control)
+
+        if isOption && event.keyCode == 53 {
+            vm.unlockMeowBouncer()
+            needsDisplay = true
+            return
+        }
+
+        // Option + 1..9 直接選取當前頁第 1..9 個同音候選字
+        if isOption, let pageRelIdx = Self.optionNumberRankMap[event.keyCode] {
+            let globalIdx = vm.engine.candidatePageIndex * DualTrackEngine.candidatePageSize + pageRelIdx
+            vm.selectCandidate(at: globalIdx)
+            needsDisplay = true
+            return
+        }
+
+        switch event.keyCode {
+        case 48: // Tab
+            vm.processTab()
+        case 36, 76: // Return / Enter
+            vm.processEnter()
+        case 51: // Backspace
+            vm.processBackspace()
+        case 53: // Escape (三段式階層 Esc)
+            vm.processEscape()
+        case 123: // Left Arrow (游標左移 / Shift+Left 圈詞 / 選字模式下上一個候選字)
+            vm.processLeftArrow(isShiftPressed: isShift)
+        case 124: // Right Arrow (游標右移 / Shift+Right 圈詞 / 選字模式下下一個候選字)
+            vm.processRightArrow(isShiftPressed: isShift)
+        case 125: // Down Arrow (開啟選字模式 / 下一個候選字)
+            vm.processDownArrow()
+        case 126: // Up Arrow (選字模式下上一個候選字)
+            vm.processUpArrow()
+        default:
+            if event.keyCode == 50 && isShift {
+                vm.processCharacter("~", isShiftPressed: true, isCtrlPressed: isCtrl)
+            } else if let mapped = Self.hardwareDaQianKeyMap[event.keyCode] {
+                vm.processCharacter(mapped, isShiftPressed: isShift, isCtrlPressed: isCtrl)
+            } else if let ch = event.characters?.first {
+                vm.processCharacter(ch, isShiftPressed: isShift, isCtrlPressed: isCtrl)
+            }
+        }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let vm = viewModel else { return }
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4
+
+        let committedAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 16, weight: .medium),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: paragraph
+        ]
+        let composingAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 16, weight: .semibold),
+            .foregroundColor: NSColor.systemIndigo,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .paragraphStyle: paragraph
+        ]
+        let placeholderAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 14, weight: .regular),
+            .foregroundColor: NSColor.placeholderTextColor,
+            .paragraphStyle: paragraph
+        ]
+
+        let combined = NSMutableAttributedString()
+        if vm.committedCanvasText.isEmpty && vm.hudState.composingText.isEmpty {
+            combined.append(
+                NSAttributedString(
+                    string: "點這裡開始打字…",
+                    attributes: placeholderAttrs
+                )
+            )
+        } else {
+            if !vm.committedCanvasText.isEmpty {
+                combined.append(NSAttributedString(string: vm.committedCanvasText, attributes: committedAttrs))
+            }
+            if !vm.hudState.composingText.isEmpty {
+                combined.append(NSAttributedString(string: vm.hudState.composingText, attributes: composingAttrs))
+            }
+        }
+
+        let insetRect = bounds.insetBy(dx: 12, dy: 10)
+        combined.draw(in: insetRect)
+    }
+}
+
+// MARK: - Native NSWindowController Wrapper
+
+@MainActor
+public final class BilingualBopomofoStudioWindowController: NSWindowController {
+    public static let shared = BilingualBopomofoStudioWindowController()
+
+    public let engine: DualTrackEngine
+
+    public init(engine: DualTrackEngine = DualTrackEngine(customPhraseManager: .shared, habitLearner: .shared)) {
+        self.engine = engine
+        let contentView = MixduoSettingsView(engine: engine)
+        let hostingController = NSHostingController(rootView: contentView)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Mixduo"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.contentViewController = hostingController
+        window.setContentSize(NSSize(width: 820, height: 600))
+        window.minSize = NSSize(width: 720, height: 520)
+        window.center()
+        window.isReleasedWhenClosed = false
+
+        super.init(window: window)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    public func showStudioWindow() {
+        NSApp.setActivationPolicy(.regular)
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
