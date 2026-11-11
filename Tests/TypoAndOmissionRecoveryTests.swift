@@ -8,6 +8,20 @@ final class TypoAndOmissionRecoveryTests: XCTestCase {
         }
     }
 
+    /// Picking a homophone phrase once makes whole-sentence composition prefer it the next time.
+    private func assertLearnsPhrase(_ keys: String, phrase: String, engine: DualTrackEngine, file: StaticString = #filePath, line: UInt = #line) {
+        engine.reset()
+        typeKeys(keys, into: engine)
+        if engine.committedChineseSegments.joined() != phrase {
+            engine.selectChineseCandidate(phrase, forReading: engine.committedReadings.last ?? "",
+                                          atSegmentIndex: engine.committedChineseSegments.count - 1)
+        }
+        XCTAssertEqual(engine.committedChineseSegments.joined(), phrase, file: file, line: line)
+        engine.reset()
+        typeKeys(keys, into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), phrase, "not learned", file: file, line: line)
+    }
+
     /// 1. 漏打介母自動補齊 (ㄧ / ㄨ / ㄩ)
     func testMissingMedialRecovery() {
         let engine = DualTrackEngine()
@@ -83,20 +97,15 @@ final class TypoAndOmissionRecoveryTests: XCTestCase {
         typeKeys("cj86gji4", into: engine)
         XCTAssertEqual(engine.committedChineseSegments.joined(), "華碩")
 
-        // 打「沙盒」(g8  ck6) 自動連音組詞為「沙盒」（不會變成「沙和」）
-        engine.reset()
-        typeKeys("g8 ck6", into: engine)
-        XCTAssertEqual(engine.committedChineseSegments.joined(), "沙盒")
+        // 「沙盒／沙河」「程式／城市」同音：預設依真實詞頻，使用者選過一次後就記住偏好
+        assertLearnsPhrase("g8 ck6", phrase: "沙盒", engine: engine)
+        assertLearnsPhrase("t/6g4", phrase: "程式", engine: engine)
 
         // 打「測試」(hk4 g4) 自動連音組詞為「測試」（不會變成「測是」）
         engine.reset()
         typeKeys("hk4g4", into: engine)
         XCTAssertEqual(engine.committedChineseSegments.joined(), "測試")
 
-        // 打「程式」(t/6 g4) 自動連音組詞為「程式」（不會變成「成是」）
-        engine.reset()
-        typeKeys("t/6g4", into: engine)
-        XCTAssertEqual(engine.committedChineseSegments.joined(), "程式")
 
         // 打「開始」(d9  g3) 自動連音組詞為「開始」（不會變成「開匙」）
         engine.reset()
@@ -115,12 +124,14 @@ final class TypoAndOmissionRecoveryTests: XCTestCase {
 
         // 測試方向鍵切換候選字 + 選字模式下直接按數字鍵 1~9 選字
         engine.reset()
-        typeKeys("g4", into: engine) // ㄕˋ -> 預設第一候選為「是」，候選列為 ["是", "事", "試", ...]
+        typeKeys("g4", into: engine) // ㄕˋ -> 預設第一候選為最常用的「是」
         XCTAssertEqual(engine.committedChineseSegments.joined(), "是")
-        _ = engine.moveCandidateSelection(delta: 1) // 按方向鍵 → 切換到第 2 個候選字「事」並進入選字模式
-        XCTAssertEqual(engine.committedChineseSegments.joined(), "事")
-        _ = engine.handleInput(char: "3") // 在選字模式下直接按數字鍵 3 -> 選取第 3 個候選字「試」
-        XCTAssertEqual(engine.committedChineseSegments.joined(), "試")
+        _ = engine.moveCandidateSelection(delta: 1) // 按方向鍵 → 切換到第 2 個候選字並進入選字模式
+        let candidates = engine.activeCandidates
+        XCTAssertGreaterThan(candidates.count, 3)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), candidates[1])
+        _ = engine.handleInput(char: "3") // 在選字模式下直接按數字鍵 3 -> 選取第 3 個候選字
+        XCTAssertEqual(engine.committedChineseSegments.joined(), candidates[2])
     }
 
     /// 4. 大千鍵盤鄰近鍵位誤觸修復 (手指偏移按到隔壁鍵)

@@ -144,20 +144,20 @@ final class TraditionalIMEMechanicsTests: XCTestCase {
 
     func testShiftArrowInlineCustomPhraseMarking() {
         let engine = DualTrackEngine()
-        // 輸入「測試沙盒」：hk4 g4 g8 ck6
-        _ = typeKeys("hk4g4g8 ck6", into: engine)
-        XCTAssertEqual(engine.committedChineseSegments.joined(), "測試沙盒")
+        // 輸入「測試開始」：hk4 g4 d9 g3
+        _ = typeKeys("hk4g4d9 g3", into: engine)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "測試開始")
 
-        // 按住 Shift + ← 兩次圈選最後兩個字「沙盒」
+        // 按住 Shift + ← 兩次圈選最後兩個字「開始」
         _ = engine.handleLeftArrow(isShiftPressed: true)
         _ = engine.handleLeftArrow(isShiftPressed: true)
         XCTAssertEqual(engine.selectionRange, 2..<4)
 
-        // 按 Enter 確認圈詞 -> 自動把「沙盒」(ㄕㄚㄏㄜˊ) 加入 CustomPhraseManager，且句子仍留在組字區
+        // 按 Enter 確認圈詞 -> 自動把「開始」(ㄎㄞㄕˇ) 加入 CustomPhraseManager，且句子仍留在組字區
         let enterAction = engine.handleEnter()
         XCTAssertNotNil(enterAction)
-        XCTAssertEqual(engine.lastAddedCustomPhrase, "沙盒")
+        XCTAssertEqual(engine.lastAddedCustomPhrase, "開始")
         XCTAssertNil(engine.selectionRange)
-        XCTAssertTrue(engine.customPhraseManager.lookupChinesePhrases(reading: "ㄕㄚㄏㄜˊ").contains("沙盒"))
+        XCTAssertTrue(engine.customPhraseManager.lookupChinesePhrases(reading: "ㄎㄞㄕˇ").contains("開始"))
     }
 }

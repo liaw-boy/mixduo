@@ -403,6 +403,13 @@ public final class DualTrackEngine: @unchecked Sendable {
         if !committedChineseSegments.isEmpty && idx >= 0 && idx < committedChineseSegments.count {
             if candidate.count > 1 && (idx + 1) >= candidate.count {
                 let startIdx = idx + 1 - candidate.count
+                // Also remember the whole phrase under its full reading so sentence composition prefers it next time.
+                if idx < committedReadings.count, !committedReadings[startIdx...idx].contains(where: \.isEmpty) {
+                    habitLearner.recordChineseSelection(
+                        reading: committedReadings[startIdx...idx].joined(separator: " "),
+                        candidate: candidate
+                    )
+                }
                 for (offset, ch) in candidate.enumerated() {
                     committedChineseSegments[startIdx + offset] = String(ch)
                     manuallySelectedIndices.insert(startIdx + offset)
@@ -494,38 +501,70 @@ public final class DualTrackEngine: @unchecked Sendable {
             return (false, nil, [])
         }
 
+        // Whole-sentence composition (Viterbi) over each run of segments the user has not fixed by hand.
+        var changed = false
+        var runStart = 0
+        for index in 0...total {
+            let isBoundary = index == total
+                || manuallySelectedIndices.contains(index)
+                || committedReadings[index].isEmpty
+            guard isBoundary else { continue }
+            if index - runStart >= 2, recompose(range: runStart..<index) { changed = true }
+            runStart = index + 1
+        }
+
+        // Alternatives for the phrase that ends at the cursor, for the candidate window.
+        var alternatives: [String] = []
         for length in [4, 3, 2] where length <= total {
-            let startIdx = total - length
-            let range = startIdx..<total
-            if range.contains(where: { manuallySelectedIndices.contains($0) }) {
-                continue
+            let range = (total - length)..<total
+            guard !range.contains(where: { manuallySelectedIndices.contains($0) || committedReadings[$0].isEmpty }) else { continue }
+            let words = compositionCandidates(Array(committedReadings[range])).map(\.word)
+            if words.contains(committedChineseSegments[range].joined()) {
+                alternatives = words.filter { $0 != committedChineseSegments[range].joined() }
+                break
             }
-            let suffixReadings = Array(committedReadings[range])
-            if suffixReadings.contains(where: { $0.isEmpty }) {
-                continue
-            }
-            let customKey = suffixReadings.joined()
-            let customMatches = customPhraseManager.lookupChinesePhrases(reading: customKey)
-            let builtinMatches = bopomofoParser.lookupPhrases(readings: suffixReadings)
-            let allMatches = (customMatches + builtinMatches.filter { !customMatches.contains($0) })
-                .filter { !habitLearner.excludedWords.contains($0) }
+        }
+        return (changed, changed ? committedChineseSegments[total - 1] : nil, alternatives)
+    }
 
-            guard let bestPhrase = allMatches.first, bestPhrase.count == length else {
-                continue
-            }
-
-            let phraseChars = Array(bestPhrase).map { String($0) }
-            var changed = false
-            for idx in 0..<length {
-                if committedChineseSegments[startIdx + idx] != phraseChars[idx] {
-                    committedChineseSegments[startIdx + idx] = phraseChars[idx]
+    /// Re-picks the characters in `range` with SentenceComposer; returns whether anything changed.
+    private func recompose(range: Range<Int>) -> Bool {
+        let readings = Array(committedReadings[range])
+        let segments = SentenceComposer.compose(readings: readings) { key in
+            compositionCandidates(key.components(separatedBy: " "))
+        }
+        var changed = false
+        var position = range.lowerBound
+        for segment in segments {
+            let chars = Array(segment.word).map(String.init)
+            // Unknown syllables come back as their reading; keep whatever the user already has there.
+            if chars.count == segment.readingCount {
+                for (offset, char) in chars.enumerated() where committedChineseSegments[position + offset] != char {
+                    committedChineseSegments[position + offset] = char
                     changed = true
                 }
             }
-            let alternatives = Array(allMatches.dropFirst())
-            return (changed, phraseChars.last, alternatives)
+            position += segment.readingCount
         }
-        return (false, nil, [])
+        return changed
+    }
+
+    /// Scored candidates for a reading sequence: user phrases first, then the lexicon; excluded words removed.
+    private func compositionCandidates(_ readings: [String]) -> [LexiconStore.Entry] {
+        let custom = customPhraseManager.lookupChinesePhrases(reading: readings.joined())
+            .filter { $0.count == readings.count }
+            .map { LexiconStore.Entry(word: $0, score: SentenceComposer.userPhraseScore) }
+        var lexicon = bopomofoParser.scoredLookup(readings: readings)
+        // Words the user picked for this reading before move to the top (each extra pick adds a little).
+        let learned = habitLearner.chinesePreferenceCounts[readings.joined(separator: " ")] ?? [:]
+        if !learned.isEmpty, let top = lexicon.map(\.score).max() {
+            lexicon = lexicon.map { entry in
+                guard let picks = learned[entry.word], picks > 0 else { return entry }
+                return LexiconStore.Entry(word: entry.word, score: top + 0.1 * Double(min(picks, 20)))
+            }.sorted { $0.score > $1.score }
+        }
+        var seen = Set<String>()
+        return (custom + lexicon).filter { !habitLearner.excludedWords.contains($0.word) && seen.insert($0.word).inserted }
     }
 
     /// 供整句組字時加入多字詞（例如雙字詞「紀錄/記錄」、「反應/反映」）並觸發 ANE AI 重讀

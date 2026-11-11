@@ -568,16 +568,14 @@ public final class StudioViewModel: ObservableObject {
             inputMethodStatus = .notInstalled
             return
         }
-        let enabled = Self.findInputSource().map { source -> Bool in
-            guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled) else { return false }
-            return CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(raw).takeUnretainedValue())
-        } ?? false
-        inputMethodStatus = enabled ? .ready : .installedNotEnabled
+        // The per-source "IsEnabled" property can claim true while the source is missing from the user's
+        // input menu (e.g. the consent prompt was declined), so check membership in the enabled list instead.
+        inputMethodStatus = Self.findInputSource(enabledOnly: true) != nil ? .ready : .installedNotEnabled
     }
 
     /// Filtering TISCreateInputSourceList by ID is unreliable (returns nothing at times), so scan and match manually.
-    static func findInputSource() -> TISInputSource? {
-        let all = (TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource]) ?? []
+    static func findInputSource(enabledOnly: Bool = false) -> TISInputSource? {
+        let all = (TISCreateInputSourceList(nil, !enabledOnly)?.takeRetainedValue() as? [TISInputSource]) ?? []
         return all.first { source in
             guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return false }
             return (Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String) == inputModeID
@@ -593,7 +591,8 @@ public final class StudioViewModel: ObservableObject {
     /// Registers the copied bundle with Text Input Sources so it appears in the input menu without logging out.
     private func registerAndEnableInputSource(at url: URL) -> String {
         guard TISRegisterInputSource(url as CFURL) == noErr else { return "\n⚠️ 無法自動登錄，請登出後再登入。" }
-        guard let source = Self.findInputSource(), TISEnableInputSource(source) == noErr else {
+        guard let source = Self.findInputSource(), TISEnableInputSource(source) == noErr,
+              Self.findInputSource(enabledOnly: true) != nil else {
             return "\n⚠️ 已登錄，請至「系統設定 > 鍵盤 > 輸入方式」手動加入「Mixduo」。"
         }
         checkInstallationStatus()

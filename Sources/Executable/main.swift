@@ -6,6 +6,11 @@ import BilingualBopomofoIMK
 let connectionName = "com.mixduo.inputmethod.Mixduo_Connection"
 
 if CommandLine.arguments.contains("--self-test") {
+    // Without the bundled lexicon the engine silently falls back to the tiny legacy tables.
+    guard let lexicon = LexiconStore.shared, lexicon.entryCount > 100_000 else {
+        fputs("Self-test failed: bundled lexicon.tsv not found or too small\n", stderr)
+        exit(1)
+    }
     let engine = DualTrackEngine()
     for ch in "deve" { _ = engine.handleInput(char: ch) }
     guard let tabAction = engine.handleTab(),

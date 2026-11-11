@@ -78,19 +78,50 @@ public final class BopomofoParser: @unchecked Sendable {
     private let lexicon: [String: [String]] = BuiltinTaiwanLexicon.syllableToCharacters
     private let phraseLexicon: [String: [String]] = BuiltinTaiwanLexicon.phrasesByReading
 
-    public init() {}
+    /// Large frequency-ranked lexicon (McBopomofo data); the small built-in tables only fill gaps.
+    private let store: LexiconStore?
+
+    public init(store: LexiconStore? = LexiconStore.shared) {
+        self.store = store
+    }
 
     public func lookup(syllables: String) -> [String] {
-        return lexicon[syllables] ?? []
+        let builtin = lexicon[syllables] ?? []
+        guard let store else { return builtin }
+        return Self.merge(store.lookup(syllables).map(\.word), builtin)
     }
 
     public func lookupPhrases(readings: [String]) -> [String] {
         guard readings.count >= 2 else { return [] }
         let spacedKey = readings.joined(separator: " ")
-        if let matches = phraseLexicon[spacedKey], !matches.isEmpty {
-            return matches
+        var builtin = phraseLexicon[spacedKey] ?? []
+        if builtin.isEmpty {
+            let joinedKey = readings.joined()
+            builtin = phraseLexicon[joinedKey] ?? lexicon[joinedKey] ?? []
         }
-        let joinedKey = readings.joined()
-        return phraseLexicon[joinedKey] ?? lexicon[joinedKey] ?? []
+        guard let store else { return builtin }
+        return Self.merge(store.lookup(spacedKey).map(\.word), builtin)
+    }
+
+    /// Scored entries for composition. Words only present in the small built-in tables get a low score.
+    public func scoredLookup(readings: [String]) -> [LexiconStore.Entry] {
+        let key = readings.joined(separator: " ")
+        let scored = store?.lookup(key) ?? []
+        let builtin = readings.count == 1 ? (lexicon[key] ?? []) : lookupPhrasesBuiltinOnly(readings)
+        var seen = Set(scored.map(\.word))
+        let extras = builtin.filter { seen.insert($0).inserted }
+            .map { LexiconStore.Entry(word: $0, score: SentenceComposer.builtinOnlyScore) }
+        return scored + extras
+    }
+
+    private func lookupPhrasesBuiltinOnly(_ readings: [String]) -> [String] {
+        if let matches = phraseLexicon[readings.joined(separator: " ")], !matches.isEmpty { return matches }
+        return phraseLexicon[readings.joined()] ?? []
+    }
+
+    private static func merge(_ primary: [String], _ extra: [String]) -> [String] {
+        guard !extra.isEmpty else { return primary }
+        var seen = Set(primary)
+        return primary + extra.filter { seen.insert($0).inserted }
     }
 }

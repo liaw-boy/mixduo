@@ -50,6 +50,8 @@ git push origin v2.1.0
 
 版本號取自 tag，已安裝的 Mixduo 會自動偵測到新版。
 
-## 授權
+## 詞庫與授權
 
-尚未指定授權條款。
+- 中文詞庫（約 16 萬筆）由 `Tools/build_lexicon.py` 自動轉換自[小麥注音](https://github.com/openvanilla/McBopomofo)的開放資料（MIT），重跑腳本即可同步更新：`python3 Tools/build_lexicon.py`。
+- 打字時會依整句詞頻自動組字；你手動選過的字詞，下次同樣的讀音會優先出現（只存在你的 Mac）。
+- Mixduo 以 [MIT License](LICENSE) 釋出；第三方授權見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

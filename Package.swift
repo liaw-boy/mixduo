@@ -15,7 +15,8 @@ let package = Package(
     targets: [
         .target(
             name: "BilingualBopomofoEngine",
-            path: "Sources/Engine"
+            path: "Sources/Engine",
+            resources: [.copy("Resources/lexicon.tsv")]
         ),
         .target(
             name: "BilingualBopomofoIMK",
