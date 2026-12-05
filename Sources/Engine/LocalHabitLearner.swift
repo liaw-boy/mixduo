@@ -20,6 +20,12 @@ public final class LocalHabitLearner: @unchecked Sendable {
         }
     }
 
+    /// A pick of `candidate` for a reading right after a given character, fading with time.
+    public struct ContextPick: Codable, Equatable, Sendable {
+        public var count: Int
+        public var lastUsed: TimeInterval
+    }
+
     private struct PersistedPayload: Codable {
         var rememberHabitualSentences: Bool
         var enableChineseContinuation: Bool
@@ -28,11 +34,18 @@ public final class LocalHabitLearner: @unchecked Sendable {
         var chinesePreferenceCounts: [String: [String: Int]]
         var userBigrams: [String: [String: Int]]
         var englishUsageCounts: [String: Int]
+        var contextPicks: [String: [String: ContextPick]]?  // optional: files saved before it existed still load
     }
 
     public var rememberHabitualSentences: Bool = true
     public let promotionThreshold: Int = 3
     public let expirationSeconds: TimeInterval = 90 * 24 * 3600
+    /// Sentences seen fewer than `promotionThreshold` times are only candidates: they are kept briefly and
+    /// in limited number, so the file never becomes a log of everything typed.
+    public let pendingExpirationSeconds: TimeInterval = 14 * 24 * 3600
+    public let maxPendingSentences = 200
+    /// Pick counts saturate so one habit cannot grow without bound and drown the lexicon scores.
+    public static let maxSelectionCount = 30
 
     public var enableChineseContinuation: Bool = true
 
@@ -41,6 +54,11 @@ public final class LocalHabitLearner: @unchecked Sendable {
     public private(set) var chinesePreferenceCounts: [String: [String: Int]] = [:]
     public private(set) var userBigrams: [String: [String: Int]] = [:]
     public private(set) var englishUsageCounts: [String: Int] = [:]
+    /// "previous character<TAB>reading" → candidate picks (McBopomofo-style user override memory).
+    public private(set) var contextPicks: [String: [String: ContextPick]] = [:]
+    /// A context pick counts half after a week, so a one-off pick stops steering after a few weeks.
+    public static let contextHalfLife: TimeInterval = 7 * 24 * 3600
+    public static let maxContextKeys = 3000
 
     private static let clausePunctuation = CharacterSet(charactersIn: "，。！？；：,.;!?\n\r")
 
@@ -133,6 +151,29 @@ public final class LocalHabitLearner: @unchecked Sendable {
                     lastUsedTimestamp: timestamp,
                     isManual: false
                 )
+            }
+        }
+        pruneHabitualSentences(now: timestamp)
+    }
+
+    /// Whether a record is a learned sentence (shown and used for continuation) rather than a candidate.
+    public func isPromoted(_ record: HabitualSentenceRecord) -> Bool {
+        return record.isManual || record.count >= promotionThreshold
+    }
+
+    /// Drops expired records (candidates after 14 days, learned sentences after 90) and the oldest
+    /// candidates beyond `maxPendingSentences`.
+    public func pruneHabitualSentences(now: TimeInterval = Date().timeIntervalSince1970) {
+        habitualSentences = habitualSentences.filter { _, record in
+            if record.isManual { return true }
+            let age = now - record.lastUsedTimestamp
+            return age <= (isPromoted(record) ? expirationSeconds : pendingExpirationSeconds)
+        }
+        let pending = habitualSentences.values.filter { !isPromoted($0) }
+        if pending.count > maxPendingSentences {
+            let oldest = pending.sorted { $0.lastUsedTimestamp < $1.lastUsedTimestamp }
+            for record in oldest.prefix(pending.count - maxPendingSentences) {
+                habitualSentences.removeValue(forKey: record.sentence)
             }
         }
     }
@@ -247,10 +288,40 @@ public final class LocalHabitLearner: @unchecked Sendable {
         previousWord: String? = nil
     ) {
         guard !reading.isEmpty, !candidate.isEmpty else { return }
-        chinesePreferenceCounts[reading, default: [:]][candidate, default: 0] += 1
+        let cap = Self.maxSelectionCount
+        chinesePreferenceCounts[reading, default: [:]][candidate] = min(cap, (chinesePreferenceCounts[reading]?[candidate] ?? 0) + 1)
         if let prev = previousWord, !prev.isEmpty {
-            userBigrams[prev, default: [:]][candidate, default: 0] += 1
+            userBigrams[prev, default: [:]][candidate] = min(cap, (userBigrams[prev]?[candidate] ?? 0) + 1)
         }
+    }
+
+    public func recordContextPick(previous: String, reading: String, candidate: String,
+                                  now: TimeInterval = Date().timeIntervalSince1970) {
+        guard !previous.isEmpty, !reading.isEmpty, !candidate.isEmpty else { return }
+        let key = previous + "\t" + reading
+        var picks = contextPicks[key] ?? [:]
+        let count = min(Self.maxSelectionCount, (picks[candidate]?.count ?? 0) + 1)
+        picks[candidate] = ContextPick(count: count, lastUsed: now)
+        contextPicks[key] = picks
+        if contextPicks.count > Self.maxContextKeys {
+            let stalest = contextPicks.min { a, b in
+                (a.value.values.map(\.lastUsed).max() ?? 0) < (b.value.values.map(\.lastUsed).max() ?? 0)
+            }
+            if let stalest { contextPicks.removeValue(forKey: stalest.key) }
+        }
+    }
+
+    /// The candidate the user picked for `reading` after `previous`, while that memory is still strong:
+    /// the most recent pick wins over an older one with the same count.
+    public func contextPick(previous: String, reading: String, now: TimeInterval = Date().timeIntervalSince1970) -> String? {
+        guard let picks = contextPicks[previous + "\t" + reading] else { return nil }
+        let scored = picks.compactMap { candidate, pick -> (String, Double)? in
+            guard !excludedWords.contains(candidate) else { return nil }
+            let age = max(0, now - pick.lastUsed)
+            return (candidate, Double(pick.count) * pow(0.5, age / Self.contextHalfLife))
+        }
+        guard let best = scored.max(by: { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0 > $1.0 }), best.1 >= 0.5 else { return nil }
+        return best.0
     }
 
     public func rankChineseCandidates(
@@ -280,25 +351,18 @@ public final class LocalHabitLearner: @unchecked Sendable {
             .map(\.element)
     }
 
-    public func recordEnglishUsage(word: String, into trie: EnglishTrie) {
-        guard !word.isEmpty else { return }
-        let count = (englishUsageCounts[word] ?? 0) + 1
-        englishUsageCounts[word] = count
+    public static let englishUsageBoostPerUse = 500
 
-        let currentFrequency = lookupFrequency(of: word, in: trie)
-        let baseFrequency = currentFrequency > 0
-            ? max(0, currentFrequency - (count - 1) * 500)
-            : 0
-        trie.insert(word: word, frequency: baseFrequency + count * 500)
+    public func recordEnglishUsage(word: String, into trie: EnglishTrie) {
+        let word = word.lowercased()
+        guard !word.isEmpty else { return }
+        englishUsageCounts[word] = min(Self.maxSelectionCount, (englishUsageCounts[word] ?? 0) + 1)
+        applyEnglishUsage(to: trie)
     }
 
-    private func lookupFrequency(of word: String, in trie: EnglishTrie) -> Int {
-        var current = trie.root
-        for char in word.lowercased() {
-            guard let next = current.children[char] else { return 0 }
-            current = next
-        }
-        return current.isEndOfWord ? current.frequency : 0
+    /// Mirrors the persisted counts into the trie; call after load or clear so stale boosts don't linger.
+    public func applyEnglishUsage(to trie: EnglishTrie) {
+        trie.usageBoosts = englishUsageCounts.mapValues { $0 * Self.englishUsageBoostPerUse }
     }
 
     public func save(to url: URL) throws {
@@ -312,13 +376,41 @@ public final class LocalHabitLearner: @unchecked Sendable {
             excludedWords: excludedWords,
             chinesePreferenceCounts: chinesePreferenceCounts,
             userBigrams: userBigrams,
-            englishUsageCounts: englishUsageCounts
+            englishUsageCounts: englishUsageCounts,
+            contextPicks: contextPicks
         )
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(payload)
         try data.write(to: url, options: .atomic)
+        // Typing habits are personal: readable by this user only.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    /// Forgets which candidates were picked (reading preferences and word-pair habits).
+    public func clearSelectionMemory() {
+        chinesePreferenceCounts.removeAll()
+        userBigrams.removeAll()
+        contextPicks.removeAll()
+    }
+
+    /// Forgets English words' usage boosts (the words themselves stay in the dictionary).
+    public func clearEnglishUsage() {
+        englishUsageCounts.removeAll()
+    }
+
+    /// Replaces everything learned with `other`'s, e.g. for Studio's 試打, which learns into a copy
+    /// that is never saved so trying keys out does not end up in the user's data.
+    public func copyContents(from other: LocalHabitLearner) {
+        rememberHabitualSentences = other.rememberHabitualSentences
+        enableChineseContinuation = other.enableChineseContinuation
+        habitualSentences = other.habitualSentences
+        excludedWords = other.excludedWords
+        chinesePreferenceCounts = other.chinesePreferenceCounts
+        userBigrams = other.userBigrams
+        englishUsageCounts = other.englishUsageCounts
+        contextPicks = other.contextPicks
     }
 
     public func load(from url: URL) throws {
@@ -331,6 +423,8 @@ public final class LocalHabitLearner: @unchecked Sendable {
         chinesePreferenceCounts = payload.chinesePreferenceCounts
         userBigrams = payload.userBigrams
         englishUsageCounts = payload.englishUsageCounts
+        contextPicks = payload.contextPicks ?? [:]
+        pruneHabitualSentences()
     }
 
     public static func defaultStorageURL() -> URL {
@@ -339,7 +433,7 @@ public final class LocalHabitLearner: @unchecked Sendable {
             in: .userDomainMask
         ).first ?? FileManager.default.temporaryDirectory
         return appSupport
-            .appendingPathComponent("BilingualBopomofo", isDirectory: true)
+            .appendingPathComponent("Mixduo", isDirectory: true)
             .appendingPathComponent("local_habits.json", isDirectory: false)
     }
 }

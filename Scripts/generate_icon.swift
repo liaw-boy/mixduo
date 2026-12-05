@@ -100,8 +100,8 @@ func drawAppIcon(size: Int) -> NSBitmapImageRep? {
 let scriptURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
 let projectRoot = scriptURL.deletingLastPathComponent().deletingLastPathComponent()
 let resourcesDir = projectRoot.appendingPathComponent("Resources", isDirectory: true)
-let iconsetDir = resourcesDir.appendingPathComponent("BilingualBopomofo.iconset", isDirectory: true)
-let outputIcns = resourcesDir.appendingPathComponent("BilingualBopomofo.icns")
+let iconsetDir = resourcesDir.appendingPathComponent("Mixduo.iconset", isDirectory: true)
+let outputIcns = resourcesDir.appendingPathComponent("Mixduo.icns")
 
 let fm = FileManager.default
 try fm.createDirectory(at: iconsetDir, withIntermediateDirectories: true)

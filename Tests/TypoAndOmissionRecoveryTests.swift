@@ -1,5 +1,5 @@
 import XCTest
-@testable import BilingualBopomofoEngine
+@testable import MixduoEngine
 
 final class TypoAndOmissionRecoveryTests: XCTestCase {
     private func typeKeys(_ keys: String, into engine: DualTrackEngine) {
@@ -126,10 +126,11 @@ final class TypoAndOmissionRecoveryTests: XCTestCase {
         engine.reset()
         typeKeys("g4", into: engine) // ㄕˋ -> 預設第一候選為最常用的「是」
         XCTAssertEqual(engine.committedChineseSegments.joined(), "是")
-        _ = engine.moveCandidateSelection(delta: 1) // 按方向鍵 → 切換到第 2 個候選字並進入選字模式
+        _ = engine.moveCandidateSelection(delta: 1) // 方向鍵只移動反白（Apple 注音），字要按 Enter 或數字才換
         let candidates = engine.activeCandidates
         XCTAssertGreaterThan(candidates.count, 3)
-        XCTAssertEqual(engine.committedChineseSegments.joined(), candidates[1])
+        XCTAssertEqual(engine.selectedCandidateIndex, 1)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "是")
         _ = engine.handleInput(char: "3") // 在選字模式下直接按數字鍵 3 -> 選取第 3 個候選字
         XCTAssertEqual(engine.committedChineseSegments.joined(), candidates[2])
     }
@@ -144,6 +145,16 @@ final class TypoAndOmissionRecoveryTests: XCTestCase {
         XCTAssertEqual(engine.committedChineseSegments.joined(), "你")
     }
 
+    /// 4b. 多按一個鍵自動刪除 (想打「你」su3，多按成 ssu3 / suu3)
+    func testExtraKeyRecovery() {
+        for keys in ["suu3", "ssu3"] {
+            let engine = DualTrackEngine()
+            engine.autoSpaceAfterEnglish = false
+            typeKeys(keys, into: engine)
+            XCTAssertEqual(engine.committedChineseSegments.joined(), "你", keys)
+        }
+    }
+
     /// 5. 一聲漏按空白鍵連打自動斷詞 (連打「今天」rupwu0 忘記在「今」rup 後按空白鍵)
     func testMissingFirstToneSpaceContinuousTyping() {
         let engine = DualTrackEngine()
@@ -153,5 +164,21 @@ final class TypoAndOmissionRecoveryTests: XCTestCase {
         typeKeys("rupwu0 ", into: engine)
         let commit = engine.handleEnter()
         XCTAssertEqual(commit?.type, .commitText("今天"))
+    }
+}
+
+/// Tone key pressed before the final when typing fast (ㄒㄧ ˋ ㄢ for 現).
+final class EarlyToneKeyRecoveryTests: XCTestCase {
+    private func run(_ keys: String) -> String { MixedTypingEvalTests.run(keys) }
+
+    func testFinalTypedAfterToneMergesBackWhenContextAgrees() {
+        XCTAssertEqual(run("nji3u3ji3vu40 y94"), "所以我現在")
+    }
+
+    func testRealSplitReadingsStay() {
+        XCTAssertEqual(run("fm40 q96"), "去安排")
+        XCTAssertEqual(run("fm40 fm06"), "去安全")
+        XCTAssertEqual(run("su30 vup "), "你安心")
+        XCTAssertEqual(run("g4j xm/6"), "是烏龍")
     }
 }

@@ -1,6 +1,6 @@
 import XCTest
-@testable import BilingualBopomofoEngine
-@testable import BilingualBopomofoIMK
+@testable import MixduoEngine
+@testable import MixduoIMK
 
 final class MixduoSettingsTests: XCTestCase {
     private var defaults: UserDefaults!
@@ -45,6 +45,16 @@ final class MixduoSettingsTests: XCTestCase {
         XCTAssertEqual(loaded, s)
 
         let engine = DualTrackEngine()
+        let off = ShiftTapDetector(policy: .off)
+        off.registerShiftDown(side: .left, timestamp: 0)
+        XCTAssertFalse(off.registerShiftUp(side: .left, timestamp: 0.1), "policy .off never toggles")
+        var extra = MixduoSettings()
+        extra.toggleOnCapsLock = true
+        extra.toggleOnControlSpace = true
+        let suite = UserDefaults(suiteName: "MixduoToggleKeysTest")!
+        suite.removePersistentDomain(forName: "MixduoToggleKeysTest")
+        extra.save(to: suite)
+        XCTAssertEqual(MixduoSettings.load(from: suite), extra)
         let shift = ShiftTapDetector(policy: .singleTapEitherShift)
         let floating = FloatingCandidateController()
         loaded.apply(to: engine, shiftDetector: shift, floatingController: floating)

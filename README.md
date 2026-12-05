@@ -1,4 +1,4 @@
-# Mixduo
+# Mixduo 混注打英
 
 **中英混打注音輸入法（macOS）**：打注音和英文不用切換輸入法。
 
@@ -7,13 +7,16 @@
 ## 功能
 
 - **中英混打，免切換**：依按鍵自動判斷中文或英文；打 `deve` 按 `Tab` 補完成 `development`。
-- **數字與日期直接輸出**：`5/4`、`1930` 不會被當成注音。
+- **英文單字按空白送出**：內建約 6 萬字英文詞表，`iphone`、`docker` 這類單字打完按空白即可；拼不出注音的純字母會整串當英文。
+- **數字與日期直接輸出**：`5/4`、`1930`、`3.5` 不會被當成注音；但 `284ru8` 這種數字後面接完整注音會判為中文（大家）。
 - **打錯也能修正**：打反的注音（`ij3` → 我）、鄰鍵錯字、漏打介音都會自動修正。
 - **AI 選字修正**：依前後文修正同音字（在／再、的／得、帶／戴），完全在本機運算。
 - **記住常用句**：同一句送出 3 次後，打開頭兩個字按 `Tab` 就能接完。
-- **自訂詞彙與快捷文字**：打 `~~mail` 之類的觸發詞展開常用內容；打字時 `Shift + ← / →` 圈選後按 `Enter` 直接加詞。
-- **Shift 切換純英文**：可選單擊任一 Shift（華碩習慣）或雙擊右 Shift。
-- **喵喵守門員**：偵測到貓踩鍵盤時暫時鎖住輸入。
+- **自訂詞彙與快捷文字**：打 `~~mail` 之類的觸發詞展開常用內容；打字時 `Shift + ← / →` 圈選後按 `Shift + Enter` 直接加詞。
+- **組字中按 → / ←**：游標在組字區尾端時接受英文補完或不動作，不會讓 App 游標亂跑；`Shift + Enter` 原樣送出按鍵。
+- **選字窗（同 Apple 注音）**：`↓` 開啟並反白目前的字詞；方向鍵、空白鍵、PageUp/PageDown 只移動反白，按 `Enter` 或 `1`–`9` 才換字，`Esc` 取消不改字。整個詞排在單字前面。
+- **Enter 一律送出**：注音還沒打完就按 `Enter`，殘留的注音會丟掉，不會變成英文字母；英文與數字照常送出。
+- **Shift 切換純英文**：可選單擊任一 Shift（華碩習慣）或雙擊右 Shift；切換時游標旁會短暫顯示目前是中文或英文。
 
 ## 安裝
 
@@ -27,7 +30,7 @@ Mixduo 每天最多檢查一次 GitHub 上有沒有新版本（可在「關於�
 
 ## 隱私
 
-打字內容、自訂詞彙與學習資料都只存在你的 Mac（`~/Library/Application Support/BilingualBopomofo/`）。唯一的網路連線是向 GitHub 查詢最新版本號，不會傳送任何輸入內容。
+打字內容、自訂詞彙與學習資料都只存在你的 Mac（`~/Library/Application Support/Mixduo/`）。唯一的網路連線是向 GitHub 查詢最新版本號，不會傳送任何輸入內容。學習資料只留必要的：尚未升格的常用句候補 14 天過期、最多 200 句，選字與英文用字計數有上限，資料檔權限僅限本人讀寫；可在「學習」頁個別清除。
 
 ## 從原始碼建置
 
@@ -35,8 +38,8 @@ Mixduo 每天最多檢查一次 GitHub 上有沒有新版本（可在「關於�
 
 ```bash
 swift test                              # 執行測試
-bash Scripts/bundle_app.sh release      # 產生 .build/Mixduo.app
-open .build/Mixduo.app                  # 開啟設定視窗
+bash Scripts/bundle_app.sh release      # 產生 dist/Mixduo.app
+open dist/Mixduo.app                  # 開啟設定視窗
 ```
 
 ## 發布新版本
@@ -53,5 +56,6 @@ git push origin v2.1.0
 ## 詞庫與授權
 
 - 中文詞庫（約 16 萬筆）由 `Tools/build_lexicon.py` 自動轉換自[小麥注音](https://github.com/openvanilla/McBopomofo)的開放資料（MIT），重跑腳本即可同步更新：`python3 Tools/build_lexicon.py`。
+- 英文詞表（約 6 萬字）由 `Tools/build_english_words.py` 轉換自 SCOWL。
 - 打字時會依整句詞頻自動組字；你手動選過的字詞，下次同樣的讀音會優先出現（只存在你的 Mac）。
 - Mixduo 以 [MIT License](LICENSE) 釋出；第三方授權見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

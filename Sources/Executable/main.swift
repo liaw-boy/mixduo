@@ -1,7 +1,7 @@
 import Cocoa
 import InputMethodKit
-import BilingualBopomofoEngine
-import BilingualBopomofoIMK
+import MixduoEngine
+import MixduoIMK
 
 let connectionName = "com.mixduo.inputmethod.Mixduo_Connection"
 
@@ -9,6 +9,10 @@ if CommandLine.arguments.contains("--self-test") {
     // Without the bundled lexicon the engine silently falls back to the tiny legacy tables.
     guard let lexicon = LexiconStore.shared, lexicon.entryCount > 100_000 else {
         fputs("Self-test failed: bundled lexicon.tsv not found or too small\n", stderr)
+        exit(1)
+    }
+    guard let words = EnglishWordList.shared, words.words.count > 50_000 else {
+        fputs("Self-test failed: bundled english.tsv not found or too small\n", stderr)
         exit(1)
     }
     let engine = DualTrackEngine()
@@ -72,7 +76,7 @@ final class StudioAppDelegate: NSObject, NSApplicationDelegate {
 
         let isRunningInInputMethodsDir = Bundle.main.bundlePath.contains("/Input Methods/")
         if !isRunningInInputMethodsDir || CommandLine.arguments.contains("--studio") {
-            BilingualBopomofoStudioWindowController.shared.showStudioWindow()
+            MixduoStudioWindowController.shared.showStudioWindow()
         }
     }
 
@@ -83,7 +87,7 @@ final class StudioAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openStudio() {
-        BilingualBopomofoStudioWindowController.shared.showStudioWindow()
+        MixduoStudioWindowController.shared.showStudioWindow()
     }
 }
 

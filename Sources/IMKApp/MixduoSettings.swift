@@ -1,9 +1,12 @@
 import Foundation
-import BilingualBopomofoEngine
+import MixduoEngine
 
 /// User preferences shared by the settings window and the input method process (via UserDefaults).
 public struct MixduoSettings: Codable, Equatable {
     public var shiftTogglePolicy: ShiftTogglePolicy = .singleTapEitherShift
+    /// Extra keys that switch 中/英, besides the Shift gesture in `shiftTogglePolicy`.
+    public var toggleOnCapsLock = false
+    public var toggleOnControlSpace = false
     public var autoSpaceAfterEnglish = true
     public var smartNumericDisambiguation = true
     public var autoFixInvertedBopomofo = true
@@ -23,6 +26,8 @@ public struct MixduoSettings: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = MixduoSettings()
         shiftTogglePolicy = try c.decodeIfPresent(ShiftTogglePolicy.self, forKey: .shiftTogglePolicy) ?? d.shiftTogglePolicy
+        toggleOnCapsLock = try c.decodeIfPresent(Bool.self, forKey: .toggleOnCapsLock) ?? d.toggleOnCapsLock
+        toggleOnControlSpace = try c.decodeIfPresent(Bool.self, forKey: .toggleOnControlSpace) ?? d.toggleOnControlSpace
         autoSpaceAfterEnglish = try c.decodeIfPresent(Bool.self, forKey: .autoSpaceAfterEnglish) ?? d.autoSpaceAfterEnglish
         smartNumericDisambiguation = try c.decodeIfPresent(Bool.self, forKey: .smartNumericDisambiguation) ?? d.smartNumericDisambiguation
         autoFixInvertedBopomofo = try c.decodeIfPresent(Bool.self, forKey: .autoFixInvertedBopomofo) ?? d.autoFixInvertedBopomofo

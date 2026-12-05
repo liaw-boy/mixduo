@@ -1,0 +1,8 @@
+# Mixduo's own phrases that McBopomofo's data lacks, merged by Tools/build_lexicon.py.
+# Format (same as BPMFMappings.txt): word reading1 reading2 ...
+# Each gets a score just above the best composition of its readings without it, so it wins in a sentence
+# but does not outrank longer real phrases. The build fails if an entry is already in the lexicon.
+充電線 ㄔㄨㄥ ㄉㄧㄢˋ ㄒㄧㄢˋ
+記得帶 ㄐㄧˋ ㄉㄜ˙ ㄉㄞˋ
+按讚 ㄢˋ ㄗㄢˋ
+傳輸線 ㄔㄨㄢˊ ㄕㄨ ㄒㄧㄢˋ

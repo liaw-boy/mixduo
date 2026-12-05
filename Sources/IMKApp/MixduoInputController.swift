@@ -1,32 +1,88 @@
 import Cocoa
 import InputMethodKit
-import BilingualBopomofoEngine
+import MixduoEngine
 
-@objc(BilingualBopomofoInputController)
-public final class BilingualBopomofoInputController: IMKInputController {
+@objc(MixduoInputController)
+public final class MixduoInputController: IMKInputController {
     public let engine = DualTrackEngine(customPhraseManager: .shared, habitLearner: .shared)
-    public let meowBouncer = MeowBouncer()
     public let shiftDetector = ShiftTapDetector(policy: .singleTapEitherShift)
     public let floatingController = FloatingCandidateController()
+    private var candidatePanel: FloatingCandidatePanel?
+    private var settings = MixduoSettings.load()
 
     // Vocabulary and habits are shared process-wide objects; only this engine's trie and settings need refreshing.
     override public func activateServer(_ sender: Any!) {
         super.activateServer(sender)
+        // Keys are read as Dachen positions, so pin the base layout (users on Dvorak, AZERTY, …).
+        (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
+        // The Studio runs in another process and may have cleared or edited habits since we last saved.
+        try? engine.habitLearner.load(from: LocalHabitLearner.defaultStorageURL())
+        engine.habitLearner.applyEnglishUsage(to: engine.englishTrie)
         engine.customPhraseManager.registerEnglishWords(into: engine.englishTrie)
-        MixduoSettings.load().apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
+        settings = MixduoSettings.load()
+        settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
     }
 
     // Persist learning and phrases added inline (Shift+arrows, Enter) so they survive restarts.
     override public func deactivateServer(_ sender: Any!) {
+        commitComposition(sender)
         try? engine.habitLearner.save(to: LocalHabitLearner.defaultStorageURL())
         try? engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
         super.deactivateServer(sender)
     }
 
+    /// Key-up and modifier events too, so they can be swallowed while composing (see `handle`).
+    override public func recognizedEvents(_ sender: Any!) -> Int {
+        return Int(NSEvent.EventTypeMask([.keyDown, .keyUp, .flagsChanged]).rawValue)
+    }
+
+    /// Commits whatever is being composed as plain text (focus change, app switch, deactivation).
+    /// Never clears with `setMarkedText("")` here: some clients time out on it and macOS kills the IME.
+    /// An empty text still goes through insertText, which ends the client's marked text (e.g. a dropped ㄍ).
+    override public func commitComposition(_ sender: Any!) {
+        guard let text = engine.flushComposition() else { return }
+        let client = sender as? IMKTextInput
+        executeRenderCommand(floatingController.applyCommit(text: text, bundleIdentifier: client?.bundleIdentifier()), on: client)
+    }
+
+    private static let capsLockKeyCode: UInt16 = 57
+    private static let spaceKeyCode: UInt16 = 49
+
+    /// Commits what is being composed, then switches between mixed and pure-English typing.
+    private func toggleMode(client: IMKTextInput?, bundleId: String?) {
+        if let text = engine.flushComposition() {
+            let cmd = floatingController.applyCommit(text: text, bundleIdentifier: bundleId)
+            executeRenderCommand(cmd, on: client)
+        }
+        engine.togglePureEnglishMode()
+        showModeIndicator(on: client)
+    }
+
+    private func showModeIndicator(on client: IMKTextInput?) {
+        var lineRect = NSRect.zero
+        client?.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)
+        let caret: NSPoint? = lineRect == .zero ? nil : lineRect.origin
+        let label = engine.mode == .pureEnglish ? "英" : "中"
+        MainActor.assumeIsolated { ModeIndicatorPanel.shared.show(label, near: caret) }
+    }
+
+    private var isComposing: Bool {
+        return !engine.rawInputBuffer.isEmpty || !engine.committedChineseSegments.isEmpty
+    }
+
     override public func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
-        guard let event = event else { return false }
+        // macOS sometimes passes nil (FB11472618): treat it as the composition ending.
+        guard let event = event else {
+            commitComposition(sender)
+            return false
+        }
         let client = sender as? IMKTextInput
         let bundleId = client?.bundleIdentifier()
+
+        // While composing, key-ups must not reach the app (double-space-to-period would fire mid-composition).
+        if event.type == .keyUp {
+            return isComposing
+        }
 
         if event.type == .flagsChanged {
             if let side = ShiftKeySide(keyCode: event.keyCode) {
@@ -34,20 +90,24 @@ public final class BilingualBopomofoInputController: IMKInputController {
                 if isShiftDown {
                     shiftDetector.registerShiftDown(side: side, timestamp: event.timestamp)
                 } else if shiftDetector.registerShiftUp(side: side, timestamp: event.timestamp) {
-                    if let flushAction = engine.handleEnter(),
-                       case .commitText(let text) = flushAction.type {
-                        let cmd = floatingController.applyCommit(text: text, bundleIdentifier: bundleId)
-                        executeRenderCommand(cmd, on: client)
-                    }
-                    engine.togglePureEnglishMode()
+                    toggleMode(client: client, bundleId: bundleId)
                     return true
                 }
+            } else if event.keyCode == Self.capsLockKeyCode, settings.toggleOnCapsLock {
+                toggleMode(client: client, bundleId: bundleId)
+                return true
             }
-            return false
+            return isComposing
         }
 
         guard event.type == .keyDown else { return false }
         shiftDetector.registerOtherKeyDown(timestamp: event.timestamp)
+
+        if settings.toggleOnControlSpace, event.keyCode == Self.spaceKeyCode,
+           event.modifierFlags.intersection([.control, .command, .option, .shift]) == .control {
+            toggleMode(client: client, bundleId: bundleId)
+            return true
+        }
 
         let isOption = event.modifierFlags.contains(.option)
         let isCommand = event.modifierFlags.contains(.command)
@@ -73,25 +133,9 @@ public final class BilingualBopomofoInputController: IMKInputController {
             return false
         }
 
-        let chars = event.charactersIgnoringModifiers ?? ""
-        let firstChar = chars.first ?? "\0"
-
-        let bouncerDecision = meowBouncer.processKey(
-            char: firstChar,
-            timestamp: event.timestamp,
-            isOptionPressed: isOption,
-            keyCode: event.keyCode
-        )
-        switch bouncerDecision {
-        case .locked:
-            floatingController.setMeowShieldLocked(true)
-            return true
-        case .unlocked:
-            floatingController.setMeowShieldLocked(false)
-            return true
-        case .allow:
-            break
-        }
+        var chars = event.charactersIgnoringModifiers ?? ""
+        // Caps Lock is only a mode key here, but the system still latches it and would send capitals.
+        if settings.toggleOnCapsLock, event.modifierFlags.contains(.capsLock), !isShift { chars = chars.lowercased() }
 
         // Option+1~9 候選字快速選取（自動對應當前頁面的第 1~9 個候選字）
         if isOption {
@@ -146,7 +190,15 @@ public final class BilingualBopomofoInputController: IMKInputController {
             }
             return false
 
-        case 36, 76: // Return / Enter (含 Shift+方向鍵圈詞加詞確認)
+        case 36, 76: // Return / Enter 一律送出；Shift+Enter：有圈選時加詞，否則原樣送出按鍵
+            if isShift, engine.selectionRange != nil {
+                // An invalid selection (one character, English) adds nothing; swallow rather than commit.
+                guard let action = engine.addSelectionAsPhrase() else { return true }
+                return dispatchAction(action, bundleId: bundleId, client: client)
+            }
+            if isShift, let action = engine.handleRawCommit() {
+                return dispatchAction(action, bundleId: bundleId, client: client)
+            }
             if let action = engine.handleEnter() {
                 return dispatchAction(action, bundleId: bundleId, client: client)
             }
@@ -184,10 +236,11 @@ public final class BilingualBopomofoInputController: IMKInputController {
             executeRenderCommand(cmd, on: client)
             return true
         case .updateComposition, .showCandidates:
+            let visibleCandidates = (engine.mode == .candidateSelecting) ? action.chineseCandidates : []
             let cmd = floatingController.applyCompositionUpdate(
                 composingText: action.displayText,
                 englishPrediction: action.englishPrediction,
-                chineseCandidates: action.chineseCandidates,
+                chineseCandidates: visibleCandidates,
                 selectedCandidateIndex: engine.selectedCandidateIndex,
                 aiReranked: action.aiReranked,
                 bundleIdentifier: bundleId
@@ -223,6 +276,27 @@ public final class BilingualBopomofoInputController: IMKInputController {
             client.setMarkedText(marked, selectionRange: selection, replacementRange: replacementRange)
         } else {
             client.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: replacementRange)
+        }
+
+        let state = floatingController.state
+        let needsPanel = command.showFloatingWindow && (
+            engine.mode == .candidateSelecting ||
+            state.compositionMode == .floatingComposition ||
+            !(state.englishPrediction ?? "").isEmpty
+        )
+        if needsPanel {
+            var lineRect = NSRect.zero
+            client.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)
+            let origin: NSPoint? = (lineRect != .zero) ? lineRect.origin : nil
+            MainActor.assumeIsolated {
+                let panel = candidatePanel ?? FloatingCandidatePanel(state: state)
+                candidatePanel = panel
+                panel.update(with: state, at: origin)
+            }
+        } else {
+            MainActor.assumeIsolated {
+                candidatePanel?.orderOut(nil)
+            }
         }
     }
 }

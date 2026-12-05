@@ -24,7 +24,7 @@ jobs:
 
       - name: Package
         run: |
-          ditto -c -k --keepParent .build/Mixduo.app "Mixduo-${GITHUB_REF_NAME}.zip"
+          ditto -c -k --keepParent dist/Mixduo.app "Mixduo-${GITHUB_REF_NAME}.zip"
           shasum -a 256 "Mixduo-${GITHUB_REF_NAME}.zip" > "Mixduo-${GITHUB_REF_NAME}.zip.sha256"
 
       - name: Publish GitHub release

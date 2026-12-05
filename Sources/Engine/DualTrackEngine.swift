@@ -40,6 +40,17 @@ public final class DualTrackEngine: @unchecked Sendable {
 
     public private(set) var mode: EngineMode = .bilingual
     public private(set) var rawInputBuffer: String = ""
+    /// The omitted-first-tone split was skipped because the keys so far are an English prefix.
+    private var firstToneSplitDeferred = false
+    private var isReplayingDeferredSplit = false
+    /// Keys are being re-typed by the engine itself; they continue the current run instead of starting one.
+    private var isReplayingRun = false
+    /// Re-typing a number-looking run as Chinese: the numeric branch must not claim its digit keys again.
+    private var isReplayingAsChinese = false
+    /// Keys of the current run (since the last tone key or commit) that an omitted-first-tone split already
+    /// turned into `committedChineseSegments[runSegmentStart...]`; the whole run is `splitOffKeys + rawInputBuffer`.
+    private var splitOffKeys = ""
+    private var runSegmentStart = 0
     public private(set) var currentSyllable: String = ""
     public private(set) var committedChineseSegments: [String] = []
     public private(set) var committedReadings: [String] = []
@@ -55,6 +66,7 @@ public final class DualTrackEngine: @unchecked Sendable {
     public private(set) var selectionRange: Range<Int>? = nil
     /// 當前選字模式鎖定要替換的組字區索引（nil 表示附加符號如 ` 符號表）
     public private(set) var selectingTargetIndex: Int? = nil
+    private var isSymbolPaletteActive: Bool = false
     /// 最近一次透過 Shift + ← / → + Enter 現場圈詞加入的自訂詞彙
     public private(set) var lastAddedCustomPhrase: String? = nil
 
@@ -121,6 +133,7 @@ public final class DualTrackEngine: @unchecked Sendable {
         self.customPhraseManager = customPhraseManager
         self.habitLearner = habitLearner
         self.englishTrie.loadBuiltinCommonWords()
+        habitLearner.applyEnglishUsage(to: englishTrie)
     }
 
     public func togglePureEnglishMode() {
@@ -137,6 +150,9 @@ public final class DualTrackEngine: @unchecked Sendable {
         }
         rawInputBuffer = ""
         currentSyllable = ""
+        firstToneSplitDeferred = false
+        splitOffKeys = ""
+        runSegmentStart = 0
         committedChineseSegments.removeAll()
         committedReadings.removeAll()
         manuallySelectedIndices.removeAll()
@@ -146,6 +162,8 @@ public final class DualTrackEngine: @unchecked Sendable {
         cursorIndex = 0
         selectionRange = nil
         selectingTargetIndex = nil
+        isSymbolPaletteActive = false
+        followsChinese = false  // handleInput sets it again after a space commit
     }
 
     // MARK: - Cursor & Candidate Selection Mechanics (融合小麥注音 / 新注音 / macOS 內建注音)
@@ -191,8 +209,8 @@ public final class DualTrackEngine: @unchecked Sendable {
             previousWord: prevWord
         )
 
-        if !candidates.contains(currentChar) {
-            candidates.insert(currentChar, at: 0)
+        if !rankedSingles.contains(currentChar) && !candidates.contains(currentChar) {
+            candidates.append(currentChar)
         }
         for item in rankedSingles where !candidates.contains(item) {
             candidates.append(item)
@@ -209,7 +227,12 @@ public final class DualTrackEngine: @unchecked Sendable {
         }
 
         activeCandidates = candidates
-        selectedCandidateIndex = candidates.firstIndex(of: currentChar) ?? 0
+        // Highlight what the composition shows now: the longest listed word ending here, else the character.
+        let shownWord = [4, 3, 2].lazy
+            .filter { targetIdx + 1 >= $0 }
+            .map { self.committedChineseSegments[(targetIdx + 1 - $0)...targetIdx].joined() }
+            .first { candidates.contains($0) }
+        selectedCandidateIndex = candidates.firstIndex(of: shownWord ?? currentChar) ?? 0
     }
 
     /// 傳統輸入法 ← 左方向鍵：
@@ -219,7 +242,9 @@ public final class DualTrackEngine: @unchecked Sendable {
         if mode == .candidateSelecting {
             return moveCandidateSelection(delta: -1)
         }
-        guard rawInputBuffer.isEmpty && !committedChineseSegments.isEmpty else { return nil }
+        // Unfinished keys: swallow ← so the app's caret does not move under an open composition.
+        if !rawInputBuffer.isEmpty { return updateCurrentState() }
+        guard !committedChineseSegments.isEmpty else { return nil }
 
         if isShiftPressed {
             guard cursorIndex > 0 else { return nil }
@@ -250,6 +275,13 @@ public final class DualTrackEngine: @unchecked Sendable {
     public func handleRightArrow(isShiftPressed: Bool = false) -> EngineAction? {
         if mode == .candidateSelecting {
             return moveCandidateSelection(delta: 1)
+        }
+        // At the end of unfinished keys → accepts the English suggestion like Tab; without one it is
+        // swallowed so the app's caret does not move under an open composition.
+        if !rawInputBuffer.isEmpty && !isShiftPressed {
+            let hasSuggestion = englishTrie.predict(prefix: rawInputBuffer, maxCount: 5)
+                .contains { !habitLearner.excludedWords.contains($0.word) }
+            return hasSuggestion ? handleTab() : updateCurrentState()
         }
         guard rawInputBuffer.isEmpty && !committedChineseSegments.isEmpty else { return nil }
 
@@ -286,9 +318,6 @@ public final class DualTrackEngine: @unchecked Sendable {
         rebuildCandidatesForSegment(at: targetIdx)
         guard !activeCandidates.isEmpty else { return nil }
         mode = .candidateSelecting
-        if activeCandidates.count > 1 {
-            return moveCandidateSelection(delta: 1)
-        }
         return buildCompositionAction()
     }
 
@@ -324,12 +353,8 @@ public final class DualTrackEngine: @unchecked Sendable {
         mode = .candidateSelecting
         let totalPages = max(1, totalCandidatePages)
         let nextPage = (candidatePageIndex + 1) % totalPages
-        let nextIndex = nextPage * Self.candidatePageSize
-        if selectingTargetIndex == nil {
-            selectedCandidateIndex = nextIndex
-            return buildCompositionAction()
-        }
-        return selectCandidateByIndex(nextIndex, exitSelectingMode: false)
+        selectedCandidateIndex = nextPage * Self.candidatePageSize
+        return buildCompositionAction()
     }
 
     /// 在選字模式中按 PageUp 翻至上一頁
@@ -338,12 +363,8 @@ public final class DualTrackEngine: @unchecked Sendable {
         mode = .candidateSelecting
         let totalPages = max(1, totalCandidatePages)
         let prevPage = (candidatePageIndex - 1 + totalPages) % totalPages
-        let prevIndex = prevPage * Self.candidatePageSize
-        if selectingTargetIndex == nil {
-            selectedCandidateIndex = prevIndex
-            return buildCompositionAction()
-        }
-        return selectCandidateByIndex(prevIndex, exitSelectingMode: false)
+        selectedCandidateIndex = prevPage * Self.candidatePageSize
+        return buildCompositionAction()
     }
 
     /// 使用方向鍵即時切換同音候選字（支援跨頁自動翻頁）
@@ -352,16 +373,12 @@ public final class DualTrackEngine: @unchecked Sendable {
         guard rawInputBuffer.isEmpty && count > 0 else {
             return nil
         }
-        if selectingTargetIndex == nil && !committedChineseSegments.isEmpty {
+        if !isSymbolPaletteActive && selectingTargetIndex == nil && !committedChineseSegments.isEmpty {
             selectingTargetIndex = cursorIndex > 0 ? min(cursorIndex - 1, committedChineseSegments.count - 1) : 0
         }
         mode = .candidateSelecting
-        let nextIndex = (selectedCandidateIndex + delta + count) % count
-        if selectingTargetIndex == nil {
-            selectedCandidateIndex = nextIndex
-            return buildCompositionAction()
-        }
-        return selectCandidateByIndex(nextIndex, exitSelectingMode: false)
+        selectedCandidateIndex = (selectedCandidateIndex + delta + count) % count
+        return buildCompositionAction()
     }
 
     /// 透過全域 0-based 索引選取候選字
@@ -382,6 +399,7 @@ public final class DualTrackEngine: @unchecked Sendable {
 
         if exitSelectingMode && mode == .candidateSelecting {
             mode = .bilingual
+            isSymbolPaletteActive = false
         }
         return buildCompositionAction()
     }
@@ -399,6 +417,8 @@ public final class DualTrackEngine: @unchecked Sendable {
         let prevWord = (idx > 0 && idx <= committedChineseSegments.count) ? committedChineseSegments[idx - 1] : nil
         if !reading.isEmpty {
             habitLearner.recordChineseSelection(reading: reading, candidate: candidate, previousWord: prevWord)
+            // shortcut: context memory covers single characters only; phrase picks rely on the reading preference.
+            if candidate.count == 1, let prevWord { habitLearner.recordContextPick(previous: prevWord, reading: reading, candidate: candidate) }
         }
         if !committedChineseSegments.isEmpty && idx >= 0 && idx < committedChineseSegments.count {
             if candidate.count > 1 && (idx + 1) >= candidate.count {
@@ -421,6 +441,8 @@ public final class DualTrackEngine: @unchecked Sendable {
         } else {
             insertSegmentAtCursor(text: candidate, reading: reading, markManual: true)
         }
+        // A hand-picked character is final: context rules must not flip it later (相 → 向).
+        ambiguousSlots.removeAll { manuallySelectedIndices.contains($0.segmentIndex) }
     }
 
     /// 三段式階層 Esc 處理（對齊小麥注音與新注音行為）：
@@ -446,6 +468,12 @@ public final class DualTrackEngine: @unchecked Sendable {
 
     private func insertSegmentAtCursor(text: String, reading: String, markManual: Bool = false) {
         let insertIdx = min(max(0, cursorIndex), committedChineseSegments.count)
+        // ㄉㄧˋ right before a number is the ordinal 第 (第 3 個), never 地/弟.
+        if reading.isEmpty, text.first?.isNumber == true, insertIdx > 0, insertIdx <= committedReadings.count,
+           committedReadings[insertIdx - 1] == "ㄉㄧˋ", !manuallySelectedIndices.contains(insertIdx - 1) {
+            committedChineseSegments[insertIdx - 1] = "第"
+            manuallySelectedIndices.insert(insertIdx - 1)  // or recomposing the run would turn it back into 地
+        }
         committedChineseSegments.insert(text, at: insertIdx)
         if committedReadings.count >= insertIdx {
             committedReadings.insert(reading, at: insertIdx)
@@ -494,7 +522,8 @@ public final class DualTrackEngine: @unchecked Sendable {
 
     /// 根據前後注音音節自動配詞（例如連打 hk4 g4「ㄘㄜˋ ㄕˋ」自動將「測是」組詞修正為「測試」）
     private func applyPhraseCollocation(endingAt endCount: Int? = nil) -> (didMatch: Bool, lastCharOverride: String?, alternativePhrases: [String]) {
-        let total = endCount ?? committedReadings.count
+        var total = endCount ?? committedReadings.count
+        if mergeEarlyToneFinal(endingAt: total) { total -= 1 }
         guard committedReadings.count == committedChineseSegments.count,
               total >= 2,
               total <= committedReadings.count else {
@@ -527,16 +556,73 @@ public final class DualTrackEngine: @unchecked Sendable {
         return (changed, changed ? committedChineseSegments[total - 1] : nil, alternatives)
     }
 
+    /// Tone key pressed before the final when typing fast (現 typed ㄒㄧ ˋ ㄢ comes out 系安): once the syllable
+    /// after them arrives, the toneless initial-less syllable is merged back when that reads far better in
+    /// context (現在 over 系安在), but not when both stand (去安排 stays, not 勸排).
+    private func mergeEarlyToneFinal(endingAt end: Int) -> Bool {
+        let i = end - 3
+        guard autoRecoverTyposAndOmissions, i >= 0, end <= committedReadings.count,
+              committedReadings.count == committedChineseSegments.count,
+              !(i...(i + 2)).contains(where: manuallySelectedIndices.contains), !committedReadings[i + 2].isEmpty
+        else { return false }
+        let first = committedReadings[i], second = committedReadings[i + 1]
+        let toneMarks = "ˊˇˋ˙"
+        guard let tone = first.last, toneMarks.contains(tone),
+              let head = second.first, let tail = second.last, !toneMarks.contains(tail),
+              let rank = InvertedBopomofoSorter.symbolRank(head), rank > 0 else { return false }
+        let merged = String(first.dropLast()) + second + String(tone)
+        guard let word = compositionCandidates([merged]).first?.word else { return false }
+
+        var lo = i
+        while lo > max(0, i - 3), !committedReadings[lo - 1].isEmpty, !manuallySelectedIndices.contains(lo - 1) { lo -= 1 }
+        let window = Array(committedReadings[lo..<end])
+        var mergedWindow = window
+        mergedWindow.replaceSubrange((i - lo)...(i - lo + 1), with: [merged])
+        // 1.0 in log10: the merged reading must be ~10x likelier, since the keys did spell the split version.
+        guard compositionScore(mergedWindow) > compositionScore(window) + 1.0 else { return false }
+
+        committedReadings.replaceSubrange(i...(i + 1), with: [merged])
+        committedChineseSegments.replaceSubrange(i...(i + 1), with: [word])
+        manuallySelectedIndices = Set(manuallySelectedIndices.map { $0 > i ? $0 - 1 : $0 })
+        ambiguousSlots = ambiguousSlots.compactMap { slot in
+            if slot.segmentIndex == i || slot.segmentIndex == i + 1 { return nil }
+            guard slot.segmentIndex > i else { return slot }
+            return AmbiguousSlot(segmentIndex: slot.segmentIndex - 1, reading: slot.reading, candidates: slot.candidates)
+        }
+        if cursorIndex > i { cursorIndex -= 1 }
+        if let target = selectingTargetIndex, target > i { selectingTargetIndex = target - 1 }
+        if runSegmentStart > i { runSegmentStart -= 1 }
+        return true
+    }
+
+    /// Total log10 score of the best whole-sentence composition of `readings`.
+    private func compositionScore(_ readings: [String]) -> Double {
+        var offset = 0
+        return SentenceComposer.compose(readings: readings) { compositionCandidates($0.components(separatedBy: " ")) }
+            .reduce(0) { sum, segment in
+                defer { offset += segment.readingCount }
+                let key = Array(readings[offset..<(offset + segment.readingCount)])
+                return sum + (compositionCandidates(key).first?.score ?? SentenceComposer.unknownScore)
+            }
+    }
+
     /// Re-picks the characters in `range` with SentenceComposer; returns whether anything changed.
     private func recompose(range: Range<Int>) -> Bool {
         let readings = Array(committedReadings[range])
         let segments = SentenceComposer.compose(readings: readings) { key in
             compositionCandidates(key.components(separatedBy: " "))
         }
+        var keys: [String] = []
+        var offset = 0
+        for segment in segments {
+            keys.append(readings[offset..<min(offset + segment.readingCount, readings.count)].joined())
+            offset += segment.readingCount
+        }
+        let words = HomophoneRefiner.refineWords(segments.map(\.word), keys: keys)  // 權利/權力 …
         var changed = false
         var position = range.lowerBound
-        for segment in segments {
-            let chars = Array(segment.word).map(String.init)
+        for (segment, word) in zip(segments, words) {
+            let chars = Array(word).map(String.init)
             // Unknown syllables come back as their reading; keep whatever the user already has there.
             if chars.count == segment.readingCount {
                 for (offset, char) in chars.enumerated() where committedChineseSegments[position + offset] != char {
@@ -545,6 +631,24 @@ public final class DualTrackEngine: @unchecked Sendable {
                 }
             }
             position += segment.readingCount
+        }
+        // Pick 的/得/地, 在/再 … from context; the composer only knows word frequencies.
+        let current = Array(committedChineseSegments[range])
+        if current.allSatisfy({ $0.count == 1 }) {
+            let refined = HomophoneRefiner.refine(chars: current, readings: readings)
+            for (offset, char) in refined.enumerated() where current[offset] != char {
+                committedChineseSegments[range.lowerBound + offset] = char
+                changed = true
+            }
+        }
+        // What the user picked before in the same spot (same previous character, same reading) wins last.
+        for position in range where position > 0 {
+            guard let pick = habitLearner.contextPick(previous: committedChineseSegments[position - 1],
+                                                      reading: committedReadings[position]),
+                  pick.count == 1, committedChineseSegments[position] != pick else { continue }
+            committedChineseSegments[position] = pick
+            ambiguousSlots.removeAll { $0.segmentIndex == position }  // as for a manual pick: no reranking it back
+            changed = true
         }
         return changed
     }
@@ -628,27 +732,50 @@ public final class DualTrackEngine: @unchecked Sendable {
             .filter { !habitLearner.excludedWords.contains($0.word) }
         if let topWord = predictions.first?.word {
             habitLearner.recordEnglishUsage(word: topWord, into: englishTrie)
-            let prefixChinese = committedChineseSegments.joined()
-            let combined = prefixChinese + topWord
-            let formatted = autoSpaceAfterEnglish ? ChineseEnglishAutoSpacer.format(combined) + " " : combined
-            habitLearner.recordCommittedText(formatted, isPureEnglishMode: false)
-            reset()
-            return EngineAction(type: .commitText(formatted))
+            return commitBufferAsEnglish(topWord)
         }
 
-        let combined = committedChineseSegments.joined() + rawInputBuffer
+        return commitBufferAsEnglish(rawInputBuffer)
+    }
+
+    /// Commits the composed Chinese prefix followed by `word` (auto-spaced) and clears the composition.
+    private func commitBufferAsEnglish(_ word: String) -> EngineAction {
+        let combined = committedChineseSegments.joined() + word
         let formatted = autoSpaceAfterEnglish ? ChineseEnglishAutoSpacer.format(combined) + " " : combined
         habitLearner.recordCommittedText(formatted, isPureEnglishMode: false)
         reset()
         return EngineAction(type: .commitText(formatted))
     }
 
-    public func handleEnter() -> EngineAction? {
-        // 若正在使用 Shift + ← / → 現場圈詞加詞，按 Enter 立即將圈選範圍註冊進個人詞庫（不直接上屏）
+    /// Shift+Enter: commits the composed text with the unfinished keys exactly as typed (no conversion).
+    public func handleRawCommit() -> EngineAction? {
+        guard mode != .pureEnglish, !rawInputBuffer.isEmpty || !committedChineseSegments.isEmpty else { return nil }
+        let text = committedChineseSegments.joined() + rawInputBuffer
+        reset()
+        return EngineAction(type: .commitText(text))
+    }
+
+    /// Ends the composition for a focus change or mode switch: commits like Enter, but never only confirms a
+    /// candidate. Returns nil when nothing was composing, "" when only unfinished bopomofo was dropped.
+    public func flushComposition() -> String? {
+        followsChinese = false
+        guard !rawInputBuffer.isEmpty || !committedChineseSegments.isEmpty else { return nil }
+        if mode == .candidateSelecting {
+            mode = .bilingual
+            isSymbolPaletteActive = false
+        }
+        if let action = handleEnter(), case .commitText(let text) = action.type { return text }
+        reset()
+        return ""
+    }
+
+    /// Shift+Enter on a Shift+←/→ selection: saves it to the user's phrases and keeps composing.
+    public func addSelectionAsPhrase() -> EngineAction? {
         if let range = selectionRange,
            range.count >= 2,
            range.upperBound <= committedChineseSegments.count,
-           range.upperBound <= committedReadings.count {
+           range.upperBound <= committedReadings.count,
+           !committedReadings[range].contains(where: \.isEmpty) {  // an English segment (Mac電腦) has no reading
             let phrase = committedChineseSegments[range].joined()
             let reading = committedReadings[range].joined()
             if !phrase.isEmpty && !reading.isEmpty {
@@ -658,11 +785,20 @@ public final class DualTrackEngine: @unchecked Sendable {
                 return buildCompositionAction()
             }
         }
+        return nil
+    }
 
-        // 若在選字模式按 Enter，則確認當前選字並回到組字狀態
+    public func handleEnter() -> EngineAction? {
+        // Enter always commits (as in Apple Zhuyin); a Shift+arrow selection is only a highlight here.
+        selectionRange = nil
+        defer { followsChinese = false }
+
+        // 若在選字模式按 Enter，則確認當前選字並回到組字狀態（符號表模式下直接插入高亮符號）
         if mode == .candidateSelecting {
-            mode = .bilingual
-            return buildCompositionAction()
+            return selectCandidateByIndex(selectedCandidateIndex, exitSelectingMode: true) ?? {
+                mode = .bilingual
+                return buildCompositionAction()
+            }()
         }
 
         guard !rawInputBuffer.isEmpty || !committedChineseSegments.isEmpty else { return nil }
@@ -671,6 +807,40 @@ public final class DualTrackEngine: @unchecked Sendable {
             let prefixChinese = committedChineseSegments.joined()
             reset()
             return EngineAction(type: .commitText(prefixChinese + expanded))
+        }
+
+        // An English compound (capslock) whose keys were split into Chinese fragments while typing: restore it.
+        if isEnglishCompound(splitOffKeys + rawInputBuffer) { _ = englishRunToCommit() }
+
+        // Digits after Chinese ending in a real tonal syllable were Chinese (我們很 + 284 = 大), not a number.
+        if smartNumericDisambiguation, !committedChineseSegments.isEmpty || followsChinese, rawInputBuffer.contains(where: \.isNumber),
+           isPureNumberOrDatePattern(rawInputBuffer), digitRunEndsInTonalSyllable() {
+            _ = replayAsChinese(keys: rawInputBuffer)
+        }
+
+        // Toneless bopomofo that space would resolve (今天 with 天's first tone omitted, 基金, docker undone
+        // from 虧喝) is decided as space does, without the space.
+        if enterResolvesLikeSpace() {
+            let chineseBefore = committedChineseSegments.joined()
+            let keys = rawInputBuffer
+            if case .commitText(let text) = handleInput(char: " ").type {
+                // Space dropped keys it could not use (我 + capslock): send them as typed, as Enter did before.
+                guard text != chineseBefore + " " else {
+                    let raw = chineseBefore + keys
+                    return EngineAction(type: .commitText(autoSpaceAfterEnglish ? ChineseEnglishAutoSpacer.format(raw) : raw))
+                }
+                return EngineAction(type: .commitText(text.hasSuffix(" ") ? String(text.dropLast()) : text))
+            }
+        }
+
+        // Unfinished bopomofo (no tone yet) is dropped rather than leaking its key letters ("我 e").
+        if isUnfinishedBopomofoFragment(rawInputBuffer) {
+            rawInputBuffer = ""
+            currentSyllable = ""
+            if committedChineseSegments.isEmpty {
+                reset()
+                return EngineAction(type: .updateComposition, displayText: "")
+            }
         }
 
         let reranked = lifecycleManager.rerankSentence(
@@ -691,6 +861,31 @@ public final class DualTrackEngine: @unchecked Sendable {
         return EngineAction(type: .commitText(textToCommit), aiReranked: reranked)
     }
 
+    /// The buffer continues a run of toneless syllables (or is 4+ keys) that space would turn into Chinese or
+    /// restore as English; English words, 3-letter English prefixes and numbers are excluded.
+    private func enterResolvesLikeSpace() -> Bool {
+        let keys = rawInputBuffer
+        guard !keys.isEmpty, mode == .bilingual,
+              keys.allSatisfy({ BopomofoParser.bopomofoSymbol(for: $0).map { $0.type != .tone } ?? false }),
+              !isPureNumberOrDatePattern(keys), !englishTrie.searchExact(word: keys.lowercased()) else { return false }
+        if keys.count > 3 { return true }
+        // A lone toneless syllable (我 + ㄍㄨ) stays unfinished and is dropped; after earlier toneless
+        // syllables in the same run (今 + ㄊㄧㄢ) its first tone was omitted too.
+        return !splitOffKeys.isEmpty && isUnfinishedBopomofoFragment(keys)
+    }
+
+    /// Up to one syllable's worth of keys (initial+medial+final) that is not English or a number.
+    func isUnfinishedBopomofoFragment(_ keys: String) -> Bool {
+        guard !keys.isEmpty, keys.count <= 3,
+              keys.allSatisfy({ BopomofoParser.bopomofoSymbol(for: $0) != nil }),
+              !keys.allSatisfy({ $0.isNumber || "./,:-".contains($0) }) || !keys.contains(where: \.isNumber)
+        else { return false }  // digits with separators are a number or date: 5/4, 3.5
+        let lower = keys.lowercased()
+        if lower.count >= 2 && englishTrie.searchExact(word: lower) { return false }  // ok, go, up
+        if lower.count == 3 && !englishTrie.predict(prefix: lower, maxCount: 1).isEmpty { return false }  // hel…
+        return true
+    }
+
     public func handleBackspace() -> EngineAction {
         if mode == .candidateSelecting {
             mode = .bilingual
@@ -699,9 +894,17 @@ public final class DualTrackEngine: @unchecked Sendable {
 
         if !rawInputBuffer.isEmpty {
             rawInputBuffer.removeLast()
-            if !currentSyllable.isEmpty {
-                currentSyllable.removeLast()
+            var rebuilt = ""
+            for ch in rawInputBuffer {
+                if let sym = BopomofoParser.bopomofoSymbol(for: ch), sym.type != .tone {
+                    if sym.type == .initial && rebuilt.contains(where: { InvertedBopomofoSorter.symbolRank($0) == 0 }) {
+                        rebuilt = String(sym.symbol)
+                    } else {
+                        rebuilt.append(sym.symbol)
+                    }
+                }
             }
+            currentSyllable = rebuilt
         } else if !committedChineseSegments.isEmpty {
             let removeIdx = cursorIndex > 0 ? min(cursorIndex - 1, committedChineseSegments.count - 1) : (committedChineseSegments.count - 1)
             committedChineseSegments.remove(at: removeIdx)
@@ -743,10 +946,26 @@ public final class DualTrackEngine: @unchecked Sendable {
         return updateCurrentState()
     }
 
+    /// The last space-triggered commit held Chinese, so a digit run spelling a tonal syllable next is Chinese
+    /// too (趕快 commit + 187 = 吧). Cleared by Enter and focus changes, which end that sentence.
+    public private(set) var followsChinese = false
+
     public func handleInput(
         char: Character,
         isShiftPressed: Bool = false,
         isCtrlPressed: Bool = false
+    ) -> EngineAction {
+        let action = processInput(char: char, isShiftPressed: isShiftPressed, isCtrlPressed: isCtrlPressed)
+        if case .commitText(let text) = action.type, !text.isEmpty {
+            followsChinese = text.unicodeScalars.contains { $0.properties.isIdeographic }
+        }
+        return action
+    }
+
+    private func processInput(
+        char: Character,
+        isShiftPressed: Bool,
+        isCtrlPressed: Bool
     ) -> EngineAction {
         // 1. 純英文模式
         if mode == .pureEnglish {
@@ -774,6 +993,7 @@ public final class DualTrackEngine: @unchecked Sendable {
             activeCandidates = PunctuationAndSymbolTable.symbolPaletteCandidates
             selectedCandidateIndex = 0
             selectingTargetIndex = nil
+            isSymbolPaletteActive = true
             mode = .candidateSelecting
             return EngineAction(
                 type: .showCandidates(activeCandidates),
@@ -812,9 +1032,12 @@ public final class DualTrackEngine: @unchecked Sendable {
         }
 
         // 2. 數值與日期智慧去歧義 (Smart Numeric Disambiguation + 數字轉大寫/羅馬數字候選)
-        if smartNumericDisambiguation && committedChineseSegments.isEmpty && !isShiftPressed && !isCtrlPressed && isNumericPatternKey(char) {
+        // Also after Chinese (價格是 3.5 萬); the run is settled by the next key, space or Enter below.
+        if smartNumericDisambiguation && cursorIndex == committedChineseSegments.count && selectionRange == nil &&
+           (!isShiftPressed || char == ":") && !isCtrlPressed && isNumericPatternKey(char) {
             let nextBuffer = rawInputBuffer + String(char)
-            if isPureNumberOrDatePattern(nextBuffer) {
+            if isPureNumberOrDatePattern(nextBuffer) && !isReplayingAsChinese {
+                if rawInputBuffer.isEmpty { startRun() }
                 rawInputBuffer = nextBuffer
                 if let bopomofoKey = BopomofoParser.bopomofoSymbol(for: char), bopomofoKey.type != .tone {
                     currentSyllable.append(bopomofoKey.symbol)
@@ -822,7 +1045,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                 let numberMacros = SmartMacroConverter.convertNumberString(rawInputBuffer)
                 return EngineAction(
                     type: .updateComposition,
-                    displayText: rawInputBuffer,
+                    displayText: committedChineseSegments.joined() + rawInputBuffer,  // keep 價格是 visible while typing 3.5
                     englishPrediction: rawInputBuffer,
                     chineseCandidates: numberMacros
                 )
@@ -842,6 +1065,78 @@ public final class DualTrackEngine: @unchecked Sendable {
                 var mergedCandidates = customCandidates + builtinCandidates.filter { !customCandidates.contains($0) }
                 var resolvedSyllable = fullSyllable
 
+                // Space after a whole English word that is not one valid bopomofo syllable: commit it as English
+                // (before typo recovery, which would otherwise force some Chinese character out of it).
+                // A syllable shorter than the buffer means it restarted mid-word, so the keys never formed one syllable.
+                let isSingleValidSyllable = !mergedCandidates.isEmpty && currentSyllable.count == rawInputBuffer.count
+                if char == " " && !isSingleValidSyllable &&
+                   englishTrie.searchExact(word: rawInputBuffer.lowercased()) &&
+                   !habitLearner.excludedWords.contains(rawInputBuffer.lowercased()) {
+                    let committed = commitBufferAsEnglish(rawInputBuffer)
+                    guard case .commitText(let text) = committed.type, !autoSpaceAfterEnglish else { return committed }
+                    return EngineAction(type: .commitText(text + " "))
+                }
+
+                // English word typed straight into Chinese (chromeji3): keep the word as an English segment and
+                // continue with the rest as a new syllable, so no Enter or space is needed in between.
+                if (!isSingleValidSyllable || !splitOffKeys.isEmpty), !isReplayingRun,
+                   let split = splitAfterEnglishPrefix(toneSymbol: char == " " ? "" : String(toneSymbol)),
+                   englishRunToCommit() != nil {  // drops the Chinese fragments the English keys were split into
+                    appendChinesePhrase(text: split.prefix, reading: "")
+                    habitLearner.recordEnglishUsage(word: split.prefix.lowercased(), into: englishTrie)
+                    rawInputBuffer = ""
+                    currentSyllable = ""
+                    startRun()
+                    isReplayingRun = true
+                    defer { isReplayingRun = false }
+                    var last = EngineAction(type: .updateComposition)
+                    for key in split.rest + String(char) { last = handleInput(char: key) }
+                    return last
+                }
+
+                // Not English after all: redo the keys with the split the English prefix had held back.
+                if firstToneSplitDeferred && !isReplayingDeferredSplit {
+                    return replayDeferredSplit(keys: rawInputBuffer + String(char))
+                }
+
+                // A number such as 3.5 or 2026/11 (digits and . / - are also bopomofo keys): keep it as typed.
+                // Only when the keys cannot be Chinese: a tone key inside them (3.5, 2.3, 203) means they are no
+                // single syllable; otherwise they must form no syllable, so 5 stays 之 and 10 stays 般.
+                let hasToneKey = rawInputBuffer.contains(where: BopomofoParser.isToneKey)
+                if char == " " && smartNumericDisambiguation && !isReplayingAsChinese &&
+                   (hasToneKey || !mergedCandidates.contains(where: { !Self.isBopomofoText($0) })) &&
+                   rawInputBuffer.contains(where: \.isNumber) && isPureNumberOrDatePattern(rawInputBuffer) {
+                    if committedChineseSegments.isEmpty && !(followsChinese && digitRunEndsInTonalSyllable()) {
+                        let text = rawInputBuffer + " "
+                        reset()
+                        return EngineAction(type: .commitText(text))
+                    }
+                    // After Chinese, digits ending in a real tonal syllable were Chinese (很 + 284 = 大).
+                    if digitRunEndsInTonalSyllable() { return replayAsChinese(keys: rawInputBuffer) }
+                    // No complete number (大都 typed 2842. + space): Chinese when space's first tone ends it.
+                    let isCompleteNumber = rawInputBuffer.range(of: "^[0-9]+([./:-][0-9]+)*$", options: .regularExpression) != nil
+                    if !isCompleteNumber && digitRunEndsInTonalSyllable(firstToneAtEnd: true) {
+                        return replayAsChinese(keys: rawInputBuffer + " ")
+                    }
+                    insertSegmentAtCursor(text: rawInputBuffer, reading: "", markManual: true)
+                    rawInputBuffer = ""
+                    currentSyllable = ""
+                    return buildCompositionAction()
+                }
+
+                // First tone omitted after a syllable without an initial (一天 typed uwu0): split before the
+                // second initial when the whole run is no syllable but both halves are.
+                if mergedCandidates.isEmpty && autoRecoverTyposAndOmissions,
+                   let split = splitAtSecondInitial(toneSymbol: char == " " ? "" : String(toneSymbol)) {
+                    rawInputBuffer = ""
+                    currentSyllable = ""
+                    isReplayingRun = true
+                    defer { isReplayingRun = false }
+                    var last = EngineAction(type: .updateComposition)
+                    for key in split.first + " " + split.second + String(char) { last = handleInput(char: key) }
+                    return last
+                }
+
                 // 若打字太快漏打介母/韻母、簡拼、台灣國語模糊音或鄰近鍵誤觸，啟動自動補強
                 if mergedCandidates.isEmpty && autoRecoverTyposAndOmissions {
                     let recovery = BopomofoTypoRecovery.lookupWithRecovery(
@@ -854,6 +1149,18 @@ public final class DualTrackEngine: @unchecked Sendable {
                         let customRecovered = customPhraseManager.lookupChinesePhrases(reading: resolvedSyllable)
                         mergedCandidates = customRecovered + recovery.candidates.filter { !customRecovered.contains($0) }
                     }
+                }
+
+                // Nothing but bare bopomofo symbols (ㄍ) came out of an all-letter run: it was English
+                // outside the dictionary (iphone, docker), so undo its split-off characters and commit the keys.
+                // Also a compound of dictionary words (capslock = caps + lock), which no dictionary lists whole,
+                // and a run where new initials replaced 2+ keys (kubectl would leave only 超).
+                if char == " " && (!mergedCandidates.contains(where: { !Self.isBopomofoText($0) }) || isEnglishCompound(splitOffKeys + rawInputBuffer)
+                                   || discardedRunKeyCount() >= 2),
+                   let english = englishRunToCommit() {
+                    let committed = commitBufferAsEnglish(english)
+                    guard case .commitText(let text) = committed.type, !autoSpaceAfterEnglish else { return committed }
+                    return EngineAction(type: .commitText(text + " "))
                 }
 
                 // 透過本機學習器過濾排除詞並依個人常用頻率重排候選字
@@ -920,7 +1227,7 @@ public final class DualTrackEngine: @unchecked Sendable {
 
                     activeCandidates = finalCandidates
                     selectedCandidateIndex = 0
-                    selectingTargetIndex = segIndex
+                    selectingTargetIndex = cursorIndex - 1  // segIndex is stale if mergeEarlyToneFinal merged
 
                     // 預測下一個中文聯想字或常用句後半段（供 Tab 鍵一鍵補上）
                     let habitualNext = habitLearner.predictHabitualSentenceContinuation(forPrefix: combined).first
@@ -955,6 +1262,55 @@ public final class DualTrackEngine: @unchecked Sendable {
         }
 
         // 5. 一般英文字母或標點輸入
+        // A number-looking run (digits are also bopomofo keys) is settled by the next letter:
+        //  - a medial/final (2842j, 53u): no number continues that way, so it was Chinese (大多, 只有);
+        //  - an initial: still Chinese when the digits end in a complete tonal syllable (284 大 + 家) or are
+        //    no complete number (2. 都 + 是); otherwise a number followed by Chinese (1930 + 年).
+        if !isReplayingAsChinese, !isShiftPressed, !isCtrlPressed, !rawInputBuffer.isEmpty,
+           cursorIndex == committedChineseSegments.count,
+           rawInputBuffer.contains(where: \.isNumber), isPureNumberOrDatePattern(rawInputBuffer),
+           let key = BopomofoParser.bopomofoSymbol(for: char), key.type != .tone {
+            let isCompleteNumber = rawInputBuffer.range(of: "^[0-9]+([./:-][0-9]+)*$", options: .regularExpression) != nil
+            // Digits with no tone key or separator (2, 18) spell no tonal syllable, so an initial after a
+            // complete one keeps it a number too (買 2 個) rather than replacing its ㄉ.
+            if key.type == .initial && isCompleteNumber && !digitRunEndsInTonalSyllable() {
+                insertSegmentAtCursor(text: rawInputBuffer, reading: "", markManual: true)
+                rawInputBuffer = ""
+                currentSyllable = ""
+            } else if key.type != .initial, let lastDigit = rawInputBuffer.last,
+                      BopomofoParser.bopomofoSymbol(for: lastDigit)?.type == .initial,
+                      case let head = String(rawInputBuffer.dropLast()), head.contains(where: { "./:-".contains($0) }),
+                      !(head.last.map(BopomofoParser.isToneKey) ?? false),  // 5/3 is 整 (整點 typed 5/32u03)
+                      head.range(of: "^[0-9]+([./:-][0-9]+)*$", options: .regularExpression) != nil {
+                // A separated number whose last digit is an initial key read as Chinese (1:1 + 的 typed 1:12k7).
+                insertSegmentAtCursor(text: head, reading: "", markManual: true)
+                startRun()
+                return replayAsChinese(keys: String(lastDigit) + String(char))
+            } else if key.type != .initial, rawInputBuffer.contains(where: { "./:-".contains($0) }),
+                      rawInputBuffer.range(of: "^[0-9]+([./:-][0-9]+)*$", options: .regularExpression) != nil,
+                      !zip(rawInputBuffer, rawInputBuffer.dropFirst()).contains(where: { previous, current in
+                          BopomofoParser.isToneKey(current) && BopomofoParser.bopomofoSymbol(for: previous) != nil
+                      }) {
+                // A complete separated number spelling no tonal syllable (1:1, 12:30 — not 5/3 = 整) stays a
+                // number; the medial/final starts the Chinese after it (1:1 + 以 typed 1:1u3).
+                insertSegmentAtCursor(text: rawInputBuffer, reading: "", markManual: true)
+                rawInputBuffer = ""
+                currentSyllable = ""
+                startRun()
+            } else if rawInputBuffer.contains(where: { BopomofoParser.isToneKey($0) || "./:-".contains($0) }) {
+                // Leading tone-key digits start no syllable (下午 3 + 點 typed 32u03): they stay a number.
+                let leading = rawInputBuffer.prefix { $0.isNumber && BopomofoParser.isToneKey($0) }
+                if !leading.isEmpty && leading.count < rawInputBuffer.count {
+                    let rest = String(rawInputBuffer.dropFirst(leading.count))
+                    insertSegmentAtCursor(text: String(leading), reading: "", markManual: true)
+                    startRun()
+                    return replayAsChinese(keys: rest + String(char))
+                }
+                return replayAsChinese(keys: rawInputBuffer + String(char))
+            }
+        }
+
+        if rawInputBuffer.isEmpty { startRun() }
         rawInputBuffer.append(char)
 
         if !isShiftPressed && !isCtrlPressed, let bopomofoKey = BopomofoParser.bopomofoSymbol(for: char) {
@@ -968,9 +1324,18 @@ public final class DualTrackEngine: @unchecked Sendable {
                     currentSyllable.append(bopomofoKey.symbol)
                 } else {
                     // 一聲漏按空白鍵連打自動斷詞（例如連打「今天」rupwu0 忘了在 rup 後按空白鍵）
+                    let isEnglishPrefix = !isReplayingDeferredSplit &&
+                        !englishTrie.predict(prefix: rawInputBuffer, maxCount: 1).isEmpty
                     if autoRecoverTyposAndOmissions && hasInitialAlready && hasMedialOrFinal &&
-                       !rawInputBuffer.hasPrefix("~~") &&
-                       englishTrie.predict(prefix: rawInputBuffer, maxCount: 1).isEmpty {
+                       !rawInputBuffer.hasPrefix("~~") && isEnglishPrefix {
+                        firstToneSplitDeferred = true
+                    }
+                    // The run stopped being English after an earlier split was held back: split it all now.
+                    if firstToneSplitDeferred && !isReplayingDeferredSplit && !isEnglishPrefix {
+                        return replayDeferredSplit(keys: rawInputBuffer)
+                    }
+                    if autoRecoverTyposAndOmissions && hasInitialAlready && hasMedialOrFinal &&
+                       !rawInputBuffer.hasPrefix("~~") && !isEnglishPrefix {
                         let normalizedFirstTone = autoFixInvertedBopomofo
                             ? InvertedBopomofoSorter.normalizeSyllable(currentSyllable)
                             : currentSyllable
@@ -999,6 +1364,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                                     )
                                 }
                                 _ = applyPhraseCollocation(endingAt: cursorIndex)
+                                splitOffKeys += rawInputBuffer.dropLast()
                                 rawInputBuffer = String(char)
                             }
                         }
@@ -1013,17 +1379,165 @@ public final class DualTrackEngine: @unchecked Sendable {
         return updateCurrentState()
     }
 
+    /// The digit run reads as whole tonal syllables, each a real character (284 → 大, 184187 → 爸爸, 5/4 → 政);
+    /// 2026, 1930 and 3.5 do not.
+    /// `firstToneAtEnd`: space is about to end the last syllable with the first tone.
+    private func digitRunEndsInTonalSyllable(firstToneAtEnd: Bool = false) -> Bool {
+        guard let last = rawInputBuffer.last, firstToneAtEnd || BopomofoParser.isToneKey(last) else { return false }
+        var syllable = ""
+        for key in rawInputBuffer {
+            guard let symbol = BopomofoParser.bopomofoSymbol(for: key) else { return false }
+            guard symbol.type == .tone else { syllable.append(symbol.symbol); continue }
+            guard !syllable.isEmpty else { return false }
+            let base = autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(syllable) : syllable
+            guard bopomofoParser.lookup(syllables: base + String(symbol.symbol)).contains(where: { !Self.isBopomofoText($0) }) else { return false }
+            syllable = ""
+        }
+        guard !syllable.isEmpty else { return true }
+        let base = autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(syllable) : syllable
+        return firstToneAtEnd && bopomofoParser.lookup(syllables: base).contains(where: { !Self.isBopomofoText($0) })
+    }
+
+    /// Re-types a number-looking run with the numeric branch off, continuing the same run.
+    private func replayAsChinese(keys: String) -> EngineAction {
+        rawInputBuffer = ""
+        currentSyllable = ""
+        isReplayingAsChinese = true
+        isReplayingRun = true
+        defer {
+            isReplayingAsChinese = false
+            isReplayingRun = false
+        }
+        var last = EngineAction(type: .updateComposition)
+        for key in keys { last = handleInput(char: key) }
+        return last
+    }
+
+    static func isBopomofoText(_ text: String) -> Bool {
+        return !text.isEmpty && text.allSatisfy { ("ㄅ"..."ㄩ").contains($0) || "ˊˇˋ˙".contains($0) }
+    }
+
+    /// The current run as English when it is all letters and was typed at the end of the composition:
+    /// drops the Chinese characters the run produced on the way and returns its keys.
+    private func startRun() {
+        // A digit run re-typed as Chinese ends its syllables with tone keys, so keys after them start a new run
+        // (else 帶 in 294iphone would be undone with iphone).
+        guard !isReplayingRun || isReplayingAsChinese else { return }
+        firstToneSplitDeferred = false
+        splitOffKeys = ""
+        runSegmentStart = committedChineseSegments.count
+    }
+
+    /// Keys of the current run that no syllable used, because a new initial replaced the syllable typed so
+    /// far. One is an ordinary fix of a mistyped initial (d + cl = 好); more means the run was not bopomofo.
+    private func discardedRunKeyCount() -> Int {
+        let splitReadings = committedReadings.dropFirst(min(runSegmentStart, committedReadings.count))
+        let used = splitReadings.reduce(currentSyllable.count) { $0 + $1.filter { !"ˊˇˋ˙".contains($0) }.count }
+        return (splitOffKeys + rawInputBuffer).count - used
+    }
+
+    private func englishRunToCommit() -> String? {
+        let keys = splitOffKeys + rawInputBuffer
+        guard keys.count >= 2, keys.allSatisfy({ $0.isASCII && $0.isLetter }),
+              cursorIndex == committedChineseSegments.count,
+              runSegmentStart <= committedChineseSegments.count else { return nil }
+        let start = runSegmentStart
+        committedChineseSegments.removeSubrange(start...)
+        if committedReadings.count > start { committedReadings.removeSubrange(start...) }
+        manuallySelectedIndices = manuallySelectedIndices.filter { $0 < start }
+        ambiguousSlots.removeAll { $0.segmentIndex >= start }
+        cursorIndex = start
+        // The split-off characters may have re-picked earlier ones during composition; recompose without them.
+        if start > 0 { _ = applyPhraseCollocation(endingAt: start) }
+        rawInputBuffer = keys
+        currentSyllable = ""
+        return keys
+    }
+
+    /// Keys of the current syllable split before its second initial, when the syllable has no initial of
+    /// its own before that point, the whole is not a syllable, and both halves are.
+    private func splitAtSecondInitial(toneSymbol: String) -> (first: String, second: String)? {
+        let symbols = Array(currentSyllable)
+        let keys = Array(rawInputBuffer)
+        // Only when every buffered key is one of these symbols (a number-branch tone key such as the 4 in
+        // 04y would shift the mapping and drop keys on replay).
+        guard keys.count == symbols.count,
+              zip(keys, symbols).allSatisfy({ BopomofoParser.bopomofoSymbol(for: $0.0)?.symbol == $0.1 }),
+              let cut = symbols.indices.dropFirst().first(where: { InvertedBopomofoSorter.symbolRank(symbols[$0]) == 0 }),
+              !symbols[..<cut].contains(where: { InvertedBopomofoSorter.symbolRank($0) == 0 }) else { return nil }
+        let normalize = { (s: String) in self.autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(s) : s }
+        let firstReading = normalize(String(symbols[..<cut]))
+        let secondReading = normalize(String(symbols[cut...])) + toneSymbol
+        guard bopomofoParser.lookup(syllables: firstReading).contains(where: { !Self.isBopomofoText($0) }),
+              bopomofoParser.lookup(syllables: secondReading).contains(where: { !Self.isBopomofoText($0) }) else { return nil }
+        return (String(keys[..<cut]), String(keys[cut...]))
+    }
+
+    /// True when `keys` (6+ ASCII letters) splits into two or more dictionary words of 3+ letters each.
+    private func isEnglishCompound(_ keys: String) -> Bool {
+        let letters = Array(keys.lowercased())
+        guard letters.count >= 6, letters.allSatisfy({ $0.isASCII && $0.isLetter }) else { return false }
+        // parts[i]: fewest words that spell letters[..<i] (nil when impossible).
+        var parts = [Int?](repeating: nil, count: letters.count + 1)
+        parts[0] = 0
+        for end in 3...letters.count {
+            for start in 0...(end - 3) {
+                guard let before = parts[start] else { continue }
+                let word = String(letters[start..<end])
+                guard englishTrie.searchExact(word: word), !habitLearner.excludedWords.contains(word) else { continue }
+                parts[end] = min(parts[end] ?? Int.max, before + 1)
+            }
+        }
+        return (parts[letters.count] ?? 0) >= 2
+    }
+
+    /// The longest English-dictionary prefix (3+ letters) of the run whose remaining keys form exactly one
+    /// Chinese syllable with the tone just typed; nil when the run has an earlier tone key or no such split.
+    private func splitAfterEnglishPrefix(toneSymbol: String) -> (prefix: String, rest: String)? {
+        let keys = splitOffKeys + rawInputBuffer
+        guard keys.count >= 4, !keys.contains(where: BopomofoParser.isToneKey) else { return nil }
+        for cut in stride(from: keys.count - 1, through: 3, by: -1) {
+            let prefix = String(keys.prefix(cut))
+            let lower = prefix.lowercased()
+            guard prefix.allSatisfy(\.isLetter), englishTrie.searchExact(word: lower),
+                  !habitLearner.excludedWords.contains(lower) else { continue }
+            let rest = String(keys.dropFirst(cut))
+            let symbols = rest.compactMap { BopomofoParser.bopomofoSymbol(for: $0) }
+            guard symbols.count == rest.count, !symbols.contains(where: { $0.type == .tone }) else { continue }
+            let joined = String(symbols.map(\.symbol))
+            let reading = (autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(joined) : joined) + toneSymbol
+            if bopomofoParser.lookup(syllables: reading).contains(where: { !Self.isBopomofoText($0) }) {
+                return (prefix, rest)
+            }
+        }
+        return nil
+    }
+
+    /// Re-types `keys` (the current run) with the omitted-first-tone split no longer held back by English prefixes.
+    private func replayDeferredSplit(keys: String) -> EngineAction {
+        rawInputBuffer = ""
+        currentSyllable = ""
+        firstToneSplitDeferred = false
+        isReplayingDeferredSplit = true
+        isReplayingRun = true
+        defer {
+            isReplayingDeferredSplit = false
+            isReplayingRun = false
+        }
+        var last = EngineAction(type: .updateComposition)
+        for key in keys { last = handleInput(char: key) }
+        return last
+    }
+
     private func updateCurrentState() -> EngineAction {
         let predictions = englishTrie.predict(prefix: rawInputBuffer, maxCount: 5)
             .filter { !habitLearner.excludedWords.contains($0.word) }
         let topPrediction = predictions.first?.word
 
-        var chinesePreview = committedChineseSegments.joined()
-        if !currentSyllable.isEmpty {
-            chinesePreview += "[\(currentSyllable)]"
-        }
-
-        let display = chinesePreview.isEmpty ? rawInputBuffer : (chinesePreview + " (" + rawInputBuffer + ")")
+        let committed = committedChineseSegments.joined()
+        let isBopomofoTrack = !currentSyllable.isEmpty && currentSyllable.count == rawInputBuffer.count
+        let activeTrack = isBopomofoTrack ? currentSyllable : rawInputBuffer
+        let display = committed + activeTrack
 
         return EngineAction(
             type: .updateComposition,
@@ -1034,11 +1548,11 @@ public final class DualTrackEngine: @unchecked Sendable {
     }
 
     private func isNumericPatternKey(_ char: Character) -> Bool {
-        return char.isNumber || char == "/" || char == "-" || char == "."
+        return char.isNumber || char == "/" || char == "-" || char == "." || char == ":"  // 12:30, 1:1
     }
 
     private func isPureNumberOrDatePattern(_ str: String) -> Bool {
-        let pattern = "^[0-9]+([/\\.-][0-9]*)?$"
+        let pattern = "^[0-9]+([/\\.:-][0-9]*)?$"
         return str.range(of: pattern, options: .regularExpression) != nil
     }
 }

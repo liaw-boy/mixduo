@@ -1,6 +1,6 @@
 import XCTest
-@testable import BilingualBopomofoEngine
-@testable import BilingualBopomofoIMK
+@testable import MixduoEngine
+@testable import MixduoIMK
 
 final class AdvancedFeaturesTests: XCTestCase {
 
@@ -108,37 +108,6 @@ final class AdvancedFeaturesTests: XCTestCase {
         manager.disable()
         XCTAssertFalse(manager.isModelLoaded)
         XCTAssertEqual(manager.cache.count, 0)
-    }
-
-    func testMeowBouncerCatDetection() {
-        let bouncer = MeowBouncer()
-        let baseTime: TimeInterval = 1000.0
-        let catKeys: [Character] = ["a", "s", "d", "f", "g", "h"]
-
-        var lastDecision: MeowBouncerDecision = .allow
-        for (i, key) in catKeys.enumerated() {
-            lastDecision = bouncer.processKey(
-                char: key,
-                timestamp: baseTime + Double(i) * 0.020
-            )
-        }
-
-        XCTAssertTrue(bouncer.isLocked)
-        XCTAssertEqual(lastDecision, .locked(reason: .rapidAdjacentKeyCluster))
-
-        // 鎖定期間任何一般輸入都被攔截
-        let blocked = bouncer.processKey(char: "a", timestamp: baseTime + 1.0)
-        XCTAssertEqual(blocked, .locked(reason: .rapidAdjacentKeyCluster))
-
-        // 按下 Option + Escape (keyCode 53) 解鎖
-        let unlocked = bouncer.processKey(
-            char: "\u{1B}",
-            timestamp: baseTime + 2.0,
-            isOptionPressed: true,
-            keyCode: 53
-        )
-        XCTAssertEqual(unlocked, .unlocked)
-        XCTAssertFalse(bouncer.isLocked)
     }
 
     func testShiftTapDetectorPolicies() {

@@ -1,6 +1,6 @@
 import XCTest
-@testable import BilingualBopomofoEngine
-@testable import BilingualBopomofoIMK
+@testable import MixduoEngine
+@testable import MixduoIMK
 
 final class PerformanceBenchmarkTests: XCTestCase {
 

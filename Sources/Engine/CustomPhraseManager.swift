@@ -91,7 +91,7 @@ public final class CustomPhraseManager: @unchecked Sendable {
     public static var defaultFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("BilingualBopomofo", isDirectory: true)
+        return base.appendingPathComponent("Mixduo", isDirectory: true)
             .appendingPathComponent("custom_phrases.json")
     }
 
@@ -114,6 +114,8 @@ public final class CustomPhraseManager: @unchecked Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(store)
         try data.write(to: url, options: .atomic)
+        // Snippets may hold addresses or other personal text: readable by this user only.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     public func load(from url: URL) throws {

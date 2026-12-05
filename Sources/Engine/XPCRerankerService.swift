@@ -226,7 +226,7 @@ public final class ANERerankerLifecycleManager: @unchecked Sendable {
             top2Score: top2Score,
             marginThreshold: marginThreshold
         ) else {
-            return candidates.first
+            return nil // no strong signal: keep the composer's word
         }
 
         if let cached = cache.get(prefixContext: prefixContext, reading: reading, suffixContext: suffixContext),
@@ -247,8 +247,9 @@ public final class ANERerankerLifecycleManager: @unchecked Sendable {
             suffixContext: suffixContext
         )
 
-        guard let best = scores.max(by: { $0.value < $1.value }), best.value > 0 else {
-            return candidates.first
+        // 2.0, as in HomophoneRefiner: the scorer's default 1.0 for 的 is no evidence and would undo 記得/覺得.
+        guard let best = scores.max(by: { $0.value < $1.value }), best.value >= 2.0 else {
+            return nil // scorer has no opinion: keep the composer's word
         }
 
         cache.set(
@@ -280,6 +281,9 @@ public final class ANERerankerLifecycleManager: @unchecked Sendable {
         var modified = false
         for slot in ambiguousSlots {
             guard slot.segmentIndex >= 0 && slot.segmentIndex < segments.count else { continue }
+            // Slots are made per reading; a character outside the group (像 for ㄒㄧㄤˋ) is not ours to change.
+            guard slot.candidates.contains(segments[slot.segmentIndex])
+                    || ANEHomophoneReranker.mayReplace(segments[slot.segmentIndex], reading: slot.reading) else { continue }
             if (segments.count - 1 - slot.segmentIndex) > maxContextChars {
                 continue
             }

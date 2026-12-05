@@ -1,6 +1,6 @@
 import Foundation
 
-/// Manual, opt-in update check. The feed is a small JSON document:
+/// Update check (at most daily when enabled in settings; only the version is fetched). The feed is a small JSON document:
 /// `{"version": "2.1.0", "url": "https://example.com/download", "notes": "..."}`
 public struct UpdateInfo: Equatable, Sendable {
     public let version: String
@@ -53,6 +53,10 @@ public enum UpdateChecker {
             return .failed("更新資訊格式不正確")
         }
         guard let url = validatedFeedURL(parsed.url), url.host?.lowercased() == allowedDownloadHost else {
+            return .failed("更新資訊格式不正確")
+        }
+        // The version is shown in menus: accept plain dotted numbers only.
+        guard parsed.version.range(of: "^[0-9]{1,6}(\\.[0-9]{1,6}){0,3}$", options: .regularExpression) != nil else {
             return .failed("更新資訊格式不正確")
         }
         guard isNewer(parsed.version, than: currentVersion) else { return .upToDate }

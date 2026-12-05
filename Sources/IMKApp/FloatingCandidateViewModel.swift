@@ -29,7 +29,6 @@ public struct FloatingCandidateState: Equatable, Sendable {
     public var chineseCandidates: [String]
     public var selectedCandidateIndex: Int
     public var aiRerankedBadgeVisible: Bool
-    public var meowShieldLocked: Bool
 
     public init(
         isVisible: Bool = false,
@@ -38,8 +37,7 @@ public struct FloatingCandidateState: Equatable, Sendable {
         englishPrediction: String? = nil,
         chineseCandidates: [String] = [],
         selectedCandidateIndex: Int = 0,
-        aiRerankedBadgeVisible: Bool = false,
-        meowShieldLocked: Bool = false
+        aiRerankedBadgeVisible: Bool = false
     ) {
         self.isVisible = isVisible
         self.compositionMode = compositionMode
@@ -48,7 +46,6 @@ public struct FloatingCandidateState: Equatable, Sendable {
         self.chineseCandidates = chineseCandidates
         self.selectedCandidateIndex = selectedCandidateIndex
         self.aiRerankedBadgeVisible = aiRerankedBadgeVisible
-        self.meowShieldLocked = meowShieldLocked
     }
 }
 
@@ -89,15 +86,6 @@ public final class FloatingCandidateController: @unchecked Sendable {
         state.compositionMode = mode
     }
 
-    public func setMeowShieldLocked(_ locked: Bool) {
-        state.meowShieldLocked = locked
-        if locked {
-            state.isVisible = true
-        } else if state.composingText.isEmpty && state.chineseCandidates.isEmpty && state.englishPrediction == nil {
-            state.isVisible = false
-        }
-    }
-
     /// Updates the floating UI state and generates the exact IMKTextInput command for the active composition mode.
     /// In `.floatingComposition` mode, `setMarkedText` is never sent during composition so web `contenteditable`
     /// editors cannot prematurely commit on `Tab`; text is only sent via `insertText` upon final commit.
@@ -119,7 +107,7 @@ public final class FloatingCandidateController: @unchecked Sendable {
         state.selectedCandidateIndex = selectedCandidateIndex
         state.aiRerankedBadgeVisible = aiReranked
 
-        let hasContent = !composingText.isEmpty || englishPrediction != nil || !chineseCandidates.isEmpty || state.meowShieldLocked
+        let hasContent = !composingText.isEmpty || englishPrediction != nil || !chineseCandidates.isEmpty
         state.isVisible = hasContent
 
         switch state.compositionMode {
@@ -148,7 +136,7 @@ public final class FloatingCandidateController: @unchecked Sendable {
         state.chineseCandidates = []
         state.selectedCandidateIndex = 0
         state.aiRerankedBadgeVisible = false
-        state.isVisible = state.meowShieldLocked
+        state.isVisible = false
 
         switch state.compositionMode {
         case .inlineMarkedText:

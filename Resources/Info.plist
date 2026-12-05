@@ -15,7 +15,7 @@
     <key>CFBundleDisplayName</key>
     <string>Mixduo</string>
     <key>CFBundleIconFile</key>
-    <string>BilingualBopomofo.icns</string>
+    <string>Mixduo.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -51,14 +51,14 @@
                 <string>smUnicode</string>
                 <key>tsInputModeIsVisibleKey</key>
                 <true/>
-                <key>tsInputModeDefaultStateKey</key>
-                <true/>
-                <key>tsInputModePrimaryInputModeKey</key>
+                <key>tsInputModePrimaryInScriptKey</key>
+                <false/>
+                <key>TISIconIsTemplate</key>
                 <true/>
                 <key>tsInputModeMenuIconFileKey</key>
-                <string>BilingualBopomofo.icns</string>
+                <string>MenuIcon.tiff</string>
                 <key>tsInputModePaletteIconFileKey</key>
-                <string>BilingualBopomofo.icns</string>
+                <string>PillIcon.tiff</string>
             </dict>
         </dict>
         <key>tsVisibleInputModeOrderedArrayKey</key>
@@ -69,7 +69,7 @@
     <key>InputMethodConnectionName</key>
     <string>com.mixduo.inputmethod.Mixduo_Connection</string>
     <key>InputMethodServerControllerClass</key>
-    <string>BilingualBopomofoInputController</string>
+    <string>MixduoInputController</string>
     <key>tsInputMethodCharacterRepertoireKey</key>
     <array>
         <string>Hant</string>
@@ -85,6 +85,6 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>tsInputMethodIconFileKey</key>
-    <string>BilingualBopomofo.icns</string>
+    <string>MenuIcon.tiff</string>
 </dict>
 </plist>

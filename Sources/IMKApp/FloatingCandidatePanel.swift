@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import BilingualBopomofoEngine
+import MixduoEngine
 
 public struct FloatingCandidateHUDView: View {
     public let state: FloatingCandidateState
@@ -34,13 +34,7 @@ public struct FloatingCandidateHUDView: View {
     }
 
     public var body: some View {
-        Group {
-            if state.meowShieldLocked {
-                meowLockBanner
-            } else {
-                compositionContent
-            }
-        }
+        compositionContent
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(
@@ -64,89 +58,52 @@ public struct FloatingCandidateHUDView: View {
         .shadow(color: Color.black.opacity(0.24), radius: 12, x: 0, y: 6)
     }
 
-    private var meowLockBanner: some View {
-        HStack(spacing: 12) {
-            Text("🐾")
-                .font(.system(size: 24))
-                .padding(8)
-                .background(
-                    Circle()
-                        .fill(Color.orange.opacity(0.2))
-                )
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("🐾 喵喵守門員已鎖定鍵盤")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(.primary)
-
-                Text("偵測到異常密集按鍵，請按 ⌥ Option + Esc 解鎖")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 2)
+    private var showsComposingHeader: Bool {
+        state.compositionMode == .floatingComposition ||
+        (state.chineseCandidates.isEmpty && (state.englishPrediction ?? "").isEmpty)
     }
 
     private var compositionContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Text(state.composingText.isEmpty ? " " : state.composingText)
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                if let prediction = state.englishPrediction, !prediction.isEmpty {
-                    HStack(spacing: 5) {
-                        Text("⇥ Tab")
-                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(Color.accentColor.opacity(0.18))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.8)
-                            )
-                            .foregroundStyle(Color.accentColor)
-
-                        Text(prediction)
-                            .font(.system(size: 13.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.secondary)
+            if showsComposingHeader || !(state.englishPrediction ?? "").isEmpty {
+                HStack(spacing: 10) {
+                    if showsComposingHeader {
+                        Text(state.composingText.isEmpty ? " " : state.composingText)
+                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
                     }
-                    .padding(.leading, 2)
-                }
 
-                if state.aiRerankedBadgeVisible {
-                    HStack(spacing: 4) {
-                        Text("✨ ANE AI 已校正")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [Color.indigo, Color.purple],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
+                    if let prediction = state.englishPrediction, !prediction.isEmpty {
+                        HStack(spacing: 5) {
+                            Text("Tab")
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(Color.accentColor.opacity(0.18))
                                 )
-                            )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.8)
+                                )
+                                .foregroundStyle(Color.accentColor)
+
+                            Text(prediction)
+                                .font(.system(size: 13.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.leading, showsComposingHeader ? 2 : 0)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(Color.purple.opacity(0.14))
-                    )
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(Color.purple.opacity(0.45), lineWidth: 0.8)
-                    )
-                    .shadow(color: Color.purple.opacity(0.25), radius: 4, x: 0, y: 1)
                 }
             }
 
             if !state.chineseCandidates.isEmpty {
-                Divider()
-                    .opacity(0.5)
+                if showsComposingHeader || !(state.englishPrediction ?? "").isEmpty {
+                    Divider()
+                        .opacity(0.5)
+                }
 
                 HStack(spacing: 6) {
                     ForEach(currentPageSlice, id: \.globalIndex) { item in
@@ -216,8 +173,17 @@ public final class FloatingCandidatePanel: NSPanel {
         let targetSize = NSSize(width: max(fitting.width, 180), height: max(fitting.height, 44))
 
         if let origin = cursorOrigin {
-            let adjustedOrigin = NSPoint(x: origin.x, y: origin.y - targetSize.height - 6)
-            setFrame(NSRect(origin: adjustedOrigin, size: targetSize), display: true)
+            var x = origin.x
+            var y = origin.y - targetSize.height - 6
+            let screenFrame = NSScreen.screens.first(where: { $0.frame.contains(origin) })?.visibleFrame
+                ?? NSScreen.main?.visibleFrame
+            if let visible = screenFrame {
+                if y < visible.minY {
+                    y = origin.y + 24
+                }
+                x = min(max(x, visible.minX + 4), visible.maxX - targetSize.width - 4)
+            }
+            setFrame(NSRect(origin: NSPoint(x: x, y: y), size: targetSize), display: true)
         } else {
             var currentFrame = frame
             currentFrame.size = targetSize

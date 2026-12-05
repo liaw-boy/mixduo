@@ -1,6 +1,6 @@
 import XCTest
-@testable import BilingualBopomofoEngine
-@testable import BilingualBopomofoIMK
+@testable import MixduoEngine
+@testable import MixduoIMK
 
 final class HabitLearningAndMacrosTests: XCTestCase {
 
@@ -109,6 +109,47 @@ final class HabitLearningAndMacrosTests: XCTestCase {
         let reloaded = LocalHabitLearner()
         try reloaded.load(from: tempURL)
         XCTAssertEqual(reloaded.englishUsageCounts["develop"], 3)
+
+        // A fresh engine (IME restart) gets the learned boost back from the saved counts.
+        let restarted = DualTrackEngine(habitLearner: reloaded)
+        XCTAssertEqual(restarted.englishTrie.predict(prefix: "deve", maxCount: 1).first?.word, "develop")
+
+        // Clearing removes the boost right away, not only from the file.
+        restarted.habitLearner.clearEnglishUsage()
+        restarted.habitLearner.applyEnglishUsage(to: restarted.englishTrie)
+        XCTAssertEqual(restarted.englishTrie.predict(prefix: "deve", maxCount: 1).first?.word, "development")
+    }
+
+    /// Studio's 試打 learns into a copy: the user's real data stays untouched until copied back over.
+    func testSandboxCopyDoesNotChangeTheOriginal() {
+        let real = LocalHabitLearner()
+        real.addExcludedWord("foo")
+        let sandbox = LocalHabitLearner()
+        sandbox.copyContents(from: real)
+        XCTAssertTrue(sandbox.excludedWords.contains("foo"))
+
+        let engine = DualTrackEngine(habitLearner: sandbox)
+        for ch in "ji3 " { _ = engine.handleInput(char: ch) }
+        sandbox.recordChineseSelection(reading: "ㄨㄛˇ", candidate: "我")
+        sandbox.recordEnglishUsage(word: "hello", into: engine.englishTrie)
+        XCTAssertTrue(real.chinesePreferenceCounts.isEmpty)
+        XCTAssertTrue(real.englishUsageCounts.isEmpty)
+        XCTAssertTrue(real.habitualSentences.isEmpty)
+
+        sandbox.copyContents(from: real)
+        XCTAssertTrue(sandbox.chinesePreferenceCounts.isEmpty)
+        XCTAssertTrue(sandbox.englishUsageCounts.isEmpty)
+    }
+
+    func testBoostedWordOutsideTopPredictionsRisesToTop() {
+        let engine = DualTrackEngine()
+        let before = engine.englishTrie.predict(prefix: "deve", maxCount: 50).map(\.word)
+        // A list-only word that is not in the default top 5 for its prefix.
+        let target = try! XCTUnwrap(before.dropFirst(5).first { !engine.englishTrie.predict(prefix: "deve", maxCount: 5).map(\.word).contains($0) })
+        for _ in 0..<LocalHabitLearner.maxSelectionCount {
+            engine.habitLearner.recordEnglishUsage(word: target, into: engine.englishTrie)
+        }
+        XCTAssertTrue(engine.englishTrie.predict(prefix: "deve", maxCount: 5).map(\.word).contains(target), "\(target) should rise into the top 5")
     }
 
     func testSmartDateUnitAndNumberMacros() {
@@ -144,5 +185,102 @@ final class HabitLearningAndMacrosTests: XCTestCase {
         for ch in "kuber" { _ = engine.handleInput(char: ch) }
         let k8sTab = engine.handleTab()
         XCTAssertEqual(k8sTab?.type, .commitText("kubernetes "))
+    }
+}
+
+final class HabitPrivacyAndBoundsTests: XCTestCase {
+    func testCandidateSentencesExpireAndAreCapped() {
+        let learner = LocalHabitLearner()
+        let day: TimeInterval = 24 * 3600
+        learner.recordCommittedText("今天天氣很好我們出去走走", timestamp: 0)
+        XCTAssertEqual(learner.habitualSentences.count, 1)
+        // A one-off sentence is gone after 14 days, even without being typed again.
+        learner.pruneHabitualSentences(now: 15 * day)
+        XCTAssertTrue(learner.habitualSentences.isEmpty)
+
+        for i in 0..<(learner.maxPendingSentences + 50) {
+            learner.recordCommittedText("測試句子編號第\(i)號完成", timestamp: TimeInterval(i))
+        }
+        XCTAssertEqual(learner.habitualSentences.count, learner.maxPendingSentences)
+    }
+
+    func testLearnedSentencesSurviveLongerThanCandidates() {
+        let learner = LocalHabitLearner()
+        for t in 0..<3 { learner.recordCommittedText("明天早上記得開會討論", timestamp: TimeInterval(t)) }
+        learner.pruneHabitualSentences(now: 30 * 24 * 3600)
+        XCTAssertEqual(learner.habitualSentences.count, 1, "promoted sentences keep the 90-day window")
+    }
+
+    func testSelectionCountsSaturate() {
+        let learner = LocalHabitLearner()
+        for _ in 0..<100 { learner.recordChineseSelection(reading: "ㄗㄞˋ", candidate: "再", previousWord: "想") }
+        XCTAssertEqual(learner.chinesePreferenceCounts["ㄗㄞˋ"]?["再"], LocalHabitLearner.maxSelectionCount)
+        XCTAssertEqual(learner.userBigrams["想"]?["再"], LocalHabitLearner.maxSelectionCount)
+        learner.clearSelectionMemory()
+        XCTAssertTrue(learner.chinesePreferenceCounts.isEmpty && learner.userBigrams.isEmpty)
+    }
+
+    func testSavedFileIsPrivate() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathComponent("habits.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try LocalHabitLearner().save(to: url)
+        let perms = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(perms?.intValue, 0o600)
+    }
+}
+
+/// Context memory: a pick is reused after the same previous character and reading, and fades with time.
+final class ContextPickMemoryTests: XCTestCase {
+    private func type(_ keys: String, with learner: LocalHabitLearner) -> DualTrackEngine {
+        let engine = DualTrackEngine(habitLearner: learner)
+        for ch in keys { _ = engine.handleInput(char: ch) }
+        return engine
+    }
+
+    func testPickIsReusedOnlyInTheSameContext() {
+        let learner = LocalHabitLearner()
+        let first = type("vu04y94", with: learner)
+        XCTAssertEqual(first.committedChineseSegments.joined(), "現在")
+        first.selectChineseCandidate("再", forReading: "ㄗㄞˋ", atSegmentIndex: 1)
+
+        XCTAssertEqual(type("vu04y94", with: learner).committedChineseSegments.joined(), "現再")
+        XCTAssertEqual(type("ji3y94", with: learner).committedChineseSegments.joined(), "我在")  // other previous char
+    }
+
+    func testPickFadesAndLatestWins() {
+        let learner = LocalHabitLearner()
+        let day: TimeInterval = 24 * 3600
+        learner.recordContextPick(previous: "很", reading: "ㄇㄟˇ", candidate: "美", now: 0)
+        XCTAssertEqual(learner.contextPick(previous: "很", reading: "ㄇㄟˇ", now: 6 * day), "美")
+        XCTAssertNil(learner.contextPick(previous: "很", reading: "ㄇㄟˇ", now: 8 * day))   // one pick, over a week old
+
+        learner.recordContextPick(previous: "很", reading: "ㄇㄟˇ", candidate: "每", now: 10 * day)
+        XCTAssertEqual(learner.contextPick(previous: "很", reading: "ㄇㄟˇ", now: 10 * day), "每")
+        learner.addExcludedWord("每")
+        XCTAssertNil(learner.contextPick(previous: "很", reading: "ㄇㄟˇ", now: 10 * day))
+    }
+
+    func testPersistenceAndOlderFilesAndClear() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("habits.json")
+        let learner = LocalHabitLearner()
+        learner.recordContextPick(previous: "很", reading: "ㄇㄟˇ", candidate: "美")
+        try learner.save(to: url)
+        let reloaded = LocalHabitLearner()
+        try reloaded.load(from: url)
+        XCTAssertEqual(reloaded.contextPick(previous: "很", reading: "ㄇㄟˇ"), "美")
+
+        // A file written before context memory existed has no contextPicks key.
+        var json = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        json.removeValue(forKey: "contextPicks")
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        let older = LocalHabitLearner()
+        XCTAssertNoThrow(try older.load(from: url))
+        XCTAssertTrue(older.contextPicks.isEmpty)
+
+        reloaded.clearSelectionMemory()
+        XCTAssertTrue(reloaded.contextPicks.isEmpty)
     }
 }

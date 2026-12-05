@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Apple Silicon ANE CoreML Model Builder for BilingualBopomofo Homophone Reranker.
+Apple Silicon ANE CoreML Model Builder for Mixduo Homophone Reranker.
 
 Converts a HuggingFace Masked Language Model (default: hfl/chinese-macbert-base
 or ckiplab/bert-base-chinese) into an Apple Neural Engine (ANE) optimized
-CoreML .mlpackage (`BilingualBopomofoReranker.mlpackage`) with FP16 precision
+CoreML .mlpackage (`MixduoReranker.mlpackage`) with FP16 precision
 and static sequence length 64 for optimal ANE tile compilation.
 """
 
@@ -19,7 +19,7 @@ from typing import Dict, List, Any
 
 
 DEFAULT_MODEL_ID = "hfl/chinese-macbert-base"
-DEFAULT_OUTPUT_PACKAGE = "BilingualBopomofoReranker.mlpackage"
+DEFAULT_OUTPUT_PACKAGE = "MixduoReranker.mlpackage"
 DEFAULT_SEQ_LEN = 64
 
 CONFUSION_GROUPS: Dict[str, List[str]] = {
@@ -199,7 +199,7 @@ def convert_huggingface_to_coreml(
 
 def parse_args(argv: List[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build Apple Silicon ANE CoreML .mlpackage for BilingualBopomofo Reranker."
+        description="Build Apple Silicon ANE CoreML .mlpackage for Mixduo Reranker."
     )
     parser.add_argument(
         "--model-id",
@@ -210,7 +210,7 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
         "--output-dir",
         type=Path,
         default=Path("Resources/Models"),
-        help="Output directory for BilingualBopomofoReranker.mlpackage and vocab.json",
+        help="Output directory for MixduoReranker.mlpackage and vocab.json",
     )
     parser.add_argument(
         "--seq-len",

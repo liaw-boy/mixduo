@@ -3,6 +3,7 @@ import Foundation
 public enum ShiftTogglePolicy: String, Codable, Equatable, Sendable {
     case singleTapEitherShift // ASUS Smart IME classic style
     case doubleTapRightShift  // ZingIME default anti-misclick style
+    case off                  // Shift never toggles (another toggle key is used)
 }
 
 public enum ShiftKeySide: Equatable, Sendable {
@@ -87,6 +88,9 @@ public final class ShiftTapDetector: @unchecked Sendable {
         }
 
         switch policy {
+        case .off:
+            return false
+
         case .singleTapEitherShift:
             lastCleanTapSide = side
             lastCleanTapUpTimestamp = timestamp

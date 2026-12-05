@@ -192,7 +192,22 @@ public enum BopomofoTypoRecovery: Sendable {
         return nil
     }
 
-    /// 4. 綜合容錯查詢管線：精確匹配 -> 漏打介母/簡拼補齊 -> 台灣模糊音 -> 鄰近鍵位誤觸
+    /// 3b. 多按了一個鍵（含同一鍵連按兩次）：逐一刪掉一個非聲調鍵，找出第一個能組成合法音節的結果
+    public static func recoverExtraKey(rawKeys: String, parser: BopomofoParser) -> (candidates: [String], recoveredSyllable: String)? {
+        let lowerKeys = Array(rawKeys.lowercased())
+        for idx in lowerKeys.indices.reversed() {
+            if BopomofoParser.isToneKey(lowerKeys[idx]) { continue }
+            var trimmed = lowerKeys
+            trimmed.remove(at: idx)
+            guard !trimmed.isEmpty else { continue }
+            let candidateSyllable = InvertedBopomofoSorter.normalizeDaQianKeystrokes(String(trimmed))
+            let hits = parser.lookup(syllables: candidateSyllable)
+            if !hits.isEmpty { return (hits, candidateSyllable) }
+        }
+        return nil
+    }
+
+    /// 4. 綜合容錯查詢管線：精確匹配 -> 漏打介母/簡拼補齊 -> 台灣模糊音 -> 鄰近鍵位誤觸 -> 多按一鍵
     public static func lookupWithRecovery(
         syllable: String,
         rawKeys: String = "",
@@ -229,6 +244,11 @@ public enum BopomofoTypoRecovery: Sendable {
         // Stage 3: 實體鍵盤鄰近鍵誤觸容錯
         if !rawKeys.isEmpty, let adjacentMatch = recoverAdjacentKeyTypo(rawKeys: rawKeys, parser: parser) {
             return (adjacentMatch.candidates, adjacentMatch.recoveredSyllable, true)
+        }
+
+        // Stage 4: 多按了一個鍵
+        if !rawKeys.isEmpty, let extraMatch = recoverExtraKey(rawKeys: rawKeys, parser: parser) {
+            return (extraMatch.candidates, extraMatch.recoveredSyllable, true)
         }
 
         return ([], syllable, false)

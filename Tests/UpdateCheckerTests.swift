@@ -1,5 +1,5 @@
 import XCTest
-@testable import BilingualBopomofoEngine
+@testable import MixduoEngine
 
 final class UpdateCheckerTests: XCTestCase {
     func testVersionComparison() {
@@ -79,5 +79,12 @@ final class CustomPhrasePersistenceTests: XCTestCase {
         let trie = EnglishTrie()
         manager.registerEnglishWords(into: trie)
         XCTAssertTrue(trie.predict(prefix: "zqxmix").contains { $0.word == "zqxmixduo" })
+    }
+}
+
+final class UpdateVersionValidationTests: XCTestCase {
+    func testNonNumericVersionIsRejected() {
+        let feed = #"{"version":"9.0.0 FREE UPGRADE click here","url":"https://github.com/example/mixduo/releases/tag/v"}"#.data(using: .utf8)!
+        if case .available = UpdateChecker.evaluate(feedData: feed, currentVersion: "2.0.0") { XCTFail("accepted junk version") }
     }
 }

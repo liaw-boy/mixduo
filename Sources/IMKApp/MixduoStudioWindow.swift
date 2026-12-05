@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import CoreML
 import Carbon
-import BilingualBopomofoEngine
+import MixduoEngine
 
 public enum StudioNavigationTab: String, CaseIterable, Identifiable, Hashable {
     case general = "一般"
@@ -31,9 +31,10 @@ public enum InputMethodStatus: Equatable {
 @MainActor
 public final class StudioViewModel: ObservableObject {
     public let engine: DualTrackEngine
+    /// The learned data the 學習 page shows and edits; 試打 types into `engine`, which may learn into a copy.
+    private let habits: LocalHabitLearner
     public let floatingController: FloatingCandidateController
     public let shiftDetector: ShiftTapDetector
-    public let meowBouncer: MeowBouncer
 
     // `--tab=<case>` opens a specific page (e.g. `--tab=vocabulary`), handy for deep links and screenshots.
     @Published public var selectedTab: StudioNavigationTab = StudioNavigationTab.allCases.first {
@@ -93,6 +94,8 @@ public final class StudioViewModel: ObservableObject {
     // Real learned data from LocalHabitLearner (same file the input method writes).
     @Published public var habitualSentences: [LocalHabitLearner.HabitualSentenceRecord] = []
     @Published public var excludedWords: [String] = []
+    @Published public var selectionMemoryCount = 0
+    @Published public var englishUsageCount = 0
 
     // Custom Phrase Manager state
     @Published public var customChineseList: [(reading: String, phrase: String)] = []
@@ -106,14 +109,14 @@ public final class StudioViewModel: ObservableObject {
 
     public init(
         engine: DualTrackEngine = DualTrackEngine(),
+        habits: LocalHabitLearner? = nil,
         floatingController: FloatingCandidateController = FloatingCandidateController(),
-        shiftDetector: ShiftTapDetector = ShiftTapDetector(policy: .singleTapEitherShift),
-        meowBouncer: MeowBouncer = MeowBouncer()
+        shiftDetector: ShiftTapDetector = ShiftTapDetector(policy: .singleTapEitherShift)
     ) {
         self.engine = engine
+        self.habits = habits ?? engine.habitLearner
         self.floatingController = floatingController
         self.shiftDetector = shiftDetector
-        self.meowBouncer = meowBouncer
         self.hudState = floatingController.state
         self.settings = MixduoSettings.load()
         settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
@@ -129,39 +132,60 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Learned Habits
 
     public func refreshHabits() {
-        habitualSentences = engine.habitLearner.habitualSentences.values
+        let learner = habits
+        habitualSentences = learner.habitualSentences.values
+            .filter { learner.isPromoted($0) }
             .sorted { $0.lastUsedTimestamp > $1.lastUsedTimestamp }
-        excludedWords = engine.habitLearner.excludedWords.sorted()
+        excludedWords = learner.excludedWords.sorted()
+        selectionMemoryCount = learner.chinesePreferenceCounts.count
+        englishUsageCount = learner.englishUsageCounts.count
     }
 
     private func persistHabits() {
         do {
-            try engine.habitLearner.save(to: LocalHabitLearner.defaultStorageURL())
+            try habits.save(to: LocalHabitLearner.defaultStorageURL())
         } catch {
             statusBannerMessage = "儲存學習資料失敗：\(error.localizedDescription)"
+        }
+        // 試打用的複本跟上（排除詞、清除），試打期間學到的不保留。
+        if engine.habitLearner !== habits {
+            engine.habitLearner.copyContents(from: habits)
+            engine.habitLearner.rememberHabitualSentences = settings.rememberHabitualSentences  // settings win over the copied flag
+            engine.habitLearner.applyEnglishUsage(to: engine.englishTrie)
         }
         refreshHabits()
     }
 
     public func removeHabitualSentence(_ sentence: String) {
-        engine.habitLearner.removeHabitualSentence(sentence)
+        habits.removeHabitualSentence(sentence)
         persistHabits()
     }
 
     public func clearAllHabitualSentences() {
-        engine.habitLearner.clearAllHabitualSentences()
+        habits.clearAllHabitualSentences()
+        persistHabits()
+    }
+
+    public func clearSelectionMemory() {
+        habits.clearSelectionMemory()
+        persistHabits()
+    }
+
+    public func clearEnglishUsage() {
+        habits.clearEnglishUsage()
+        if engine.habitLearner === habits { habits.applyEnglishUsage(to: engine.englishTrie) }
         persistHabits()
     }
 
     public func addExcludedWord(_ word: String) {
         let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        engine.habitLearner.addExcludedWord(trimmed)
+        habits.addExcludedWord(trimmed)
         persistHabits()
     }
 
     public func removeExcludedWord(_ word: String) {
-        engine.habitLearner.removeExcludedWord(word)
+        habits.removeExcludedWord(word)
         persistHabits()
     }
 
@@ -193,11 +217,6 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Sandbox Key Handling
 
     public func processCharacter(_ char: Character, isShiftPressed: Bool = false, isCtrlPressed: Bool = false) {
-        if hudState.meowShieldLocked {
-            statusBannerMessage = "🐾 鍵盤目前受喵喵守門員保護鎖定中，請點擊解鎖或按 ⌥ Option + Esc。"
-            return
-        }
-
         rawKeystrokeLog.append(char == " " ? "␣" : String(char))
         let action = engine.handleInput(char: char, isShiftPressed: isShiftPressed, isCtrlPressed: isCtrlPressed)
         applyEngineAction(action)
@@ -205,7 +224,6 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func processLeftArrow(isShiftPressed: Bool = false) {
-        guard !hudState.meowShieldLocked else { return }
         if let action = engine.handleLeftArrow(isShiftPressed: isShiftPressed) {
             applyEngineAction(action)
             updateCursorOrSelectionBanner()
@@ -213,7 +231,6 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func processRightArrow(isShiftPressed: Bool = false) {
-        guard !hudState.meowShieldLocked else { return }
         if let action = engine.handleRightArrow(isShiftPressed: isShiftPressed) {
             applyEngineAction(action)
             updateCursorOrSelectionBanner()
@@ -221,7 +238,6 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func processDownArrow() {
-        guard !hudState.meowShieldLocked else { return }
         if let action = engine.handleDownArrow() {
             applyEngineAction(action)
             updateCursorOrSelectionBanner()
@@ -229,7 +245,6 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func processUpArrow() {
-        guard !hudState.meowShieldLocked else { return }
         if let action = engine.handleUpArrow() {
             applyEngineAction(action)
             updateCursorOrSelectionBanner()
@@ -237,7 +252,6 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func processEscape() {
-        guard !hudState.meowShieldLocked else { return }
         if let action = engine.handleEscape() {
             applyEngineAction(action)
             if engine.committedChineseSegments.isEmpty && engine.rawInputBuffer.isEmpty {
@@ -253,7 +267,7 @@ public final class StudioViewModel: ObservableObject {
     private func updateCursorOrSelectionBanner() {
         if let range = engine.selectionRange, range.upperBound <= engine.committedChineseSegments.count {
             let marked = engine.committedChineseSegments[range].joined()
-            statusBannerMessage = "🖍️ 圈詞加詞模式：已框選「\(marked)」，按 Enter 即可一鍵加入個人詞庫！"
+            statusBannerMessage = "🖍️ 圈詞加詞模式：已框選「\(marked)」，按 Shift+Enter 加入個人詞庫（Enter 直接送出）"
         } else if engine.mode == .candidateSelecting, !engine.activeCandidates.isEmpty {
             let idx = engine.selectedCandidateIndex
             let pageIdx = engine.candidatePageIndex + 1
@@ -269,7 +283,6 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func processTab() {
-        guard !hudState.meowShieldLocked else { return }
         rawKeystrokeLog.append("⇥")
         if let action = engine.handleTab() {
             applyEngineAction(action)
@@ -277,22 +290,21 @@ public final class StudioViewModel: ObservableObject {
         refreshTelemetry()
     }
 
-    public func processEnter() {
-        guard !hudState.meowShieldLocked else { return }
-        rawKeystrokeLog.append("⏎")
-        let hadSelection = engine.selectionRange != nil
-        if let action = engine.handleEnter() {
-            applyEngineAction(action)
-            if hadSelection, let added = engine.lastAddedCustomPhrase {
+    public func processEnter(isShiftPressed: Bool = false) {
+        rawKeystrokeLog.append(isShiftPressed ? "⇧⏎" : "⏎")
+        if isShiftPressed, engine.selectionRange != nil {
+            if let action = engine.addSelectionAsPhrase(), let added = engine.lastAddedCustomPhrase {
+                applyEngineAction(action)
                 refreshCustomLists()
                 statusBannerMessage = "✨ 現場圈詞成功！已將「\(added)」加入個人詞庫，下次連打自動優先配詞。"
             }
+        } else if let action = isShiftPressed ? engine.handleRawCommit() : engine.handleEnter() {
+            applyEngineAction(action)
         }
         refreshTelemetry()
     }
 
     public func processBackspace() {
-        guard !hudState.meowShieldLocked else { return }
         if !rawKeystrokeLog.isEmpty {
             rawKeystrokeLog.removeLast()
         }
@@ -307,8 +319,6 @@ public final class StudioViewModel: ObservableObject {
 
     public func clearSandbox() {
         engine.reset()
-        meowBouncer.unlock()
-        floatingController.setMeowShieldLocked(false)
         _ = floatingController.applyCompositionUpdate(composingText: "")
         hudState = floatingController.state
         committedCanvasText = ""
@@ -416,33 +426,19 @@ public final class StudioViewModel: ObservableObject {
         statusBannerMessage = "🔢 情境演示：輸入 `5/4` 與 `1930` 自動識別為日期與數值，不會誤變成注音「ㄓㄥˋ」或「ㄅㄞˇ」！"
     }
 
+    /// Types `keys` into a cleared sandbox, so example rows can replay real keystrokes.
+    public func runScenarioKeys(_ keys: String, note: String) {
+        clearSandbox()
+        for ch in keys { processCharacter(ch) }
+        statusBannerMessage = note
+    }
+
     public func runScenarioInvertedBopomofo() {
         clearSandbox()
         for ch in "ij3" {
             processCharacter(ch)
         }
         statusBannerMessage = "🔧 情境演示：雙手打反輸入 `ij3`（先按韻母 ㄛ 再按介母 ㄨ），自動正規化重排為 `ㄨㄛˇ` → 「我」！"
-    }
-
-    public func triggerMeowBouncerSimulation() {
-        let baseTime: TimeInterval = 1000.0
-        let mashKeys: [Character] = ["q", "w", "e", "a", "s", "d"]
-        for (idx, key) in mashKeys.enumerated() {
-            let decision = meowBouncer.processKey(char: key, timestamp: baseTime + Double(idx) * 0.015)
-            if case .locked = decision {
-                floatingController.setMeowShieldLocked(true)
-                hudState = floatingController.state
-                statusBannerMessage = "🐾 已觸發喵喵守門員鎖定！偵測到 180ms 內異常密集相鄰按鍵。"
-                break
-            }
-        }
-    }
-
-    public func unlockMeowBouncer() {
-        _ = meowBouncer.unlock()
-        floatingController.setMeowShieldLocked(false)
-        hudState = floatingController.state
-        statusBannerMessage = "已解除喵喵守門員鍵盤鎖定。"
     }
 
     // MARK: - Custom Phrase & Snippet Mutations
@@ -518,13 +514,14 @@ public final class StudioViewModel: ObservableObject {
             var snippets: [String: String]
         }
         let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("bilingual_bopomofo_custom_\(UUID().uuidString).json")
+            .appendingPathComponent("mixduo_custom_\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: tempURL) }
         do {
             let data = try JSONEncoder().encode(
                 MirrorStore(chinesePhrases: chinesePhrases, englishWords: englishWords, snippets: snippets)
             )
             try data.write(to: tempURL, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tempURL.path)
             try engine.customPhraseManager.load(from: tempURL)
             try engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
             refreshCustomLists()
@@ -561,7 +558,8 @@ public final class StudioViewModel: ObservableObject {
             .appendingPathComponent("Mixduo.app", isDirectory: true)
     }
 
-    static let inputModeID = "com.mixduo.inputmethod.Mixduo.zhuyin"
+    nonisolated static let inputModeID = "com.mixduo.inputmethod.Mixduo.zhuyin"
+    nonisolated static let inputMethodID = "com.mixduo.inputmethod.Mixduo"
 
     public func checkInstallationStatus() {
         guard FileManager.default.fileExists(atPath: userInputMethodsAppURL.path) else {
@@ -574,11 +572,11 @@ public final class StudioViewModel: ObservableObject {
     }
 
     /// Filtering TISCreateInputSourceList by ID is unreliable (returns nothing at times), so scan and match manually.
-    static func findInputSource(enabledOnly: Bool = false) -> TISInputSource? {
+    static func findInputSource(id: String = inputModeID, enabledOnly: Bool = false) -> TISInputSource? {
         let all = (TISCreateInputSourceList(nil, !enabledOnly)?.takeRetainedValue() as? [TISInputSource]) ?? []
         return all.first { source in
             guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return false }
-            return (Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String) == inputModeID
+            return (Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String) == id
         }
     }
 
@@ -591,6 +589,8 @@ public final class StudioViewModel: ObservableObject {
     /// Registers the copied bundle with Text Input Sources so it appears in the input menu without logging out.
     private func registerAndEnableInputSource(at url: URL) -> String {
         guard TISRegisterInputSource(url as CFURL) == noErr else { return "\n⚠️ 無法自動登錄，請登出後再登入。" }
+        // The parent input method must be enabled before its input mode can be.
+        if let parent = Self.findInputSource(id: Self.inputMethodID) { TISEnableInputSource(parent) }
         guard let source = Self.findInputSource(), TISEnableInputSource(source) == noErr,
               Self.findInputSource(enabledOnly: true) != nil else {
             return "\n⚠️ 已登錄，請至「系統設定 > 鍵盤 > 輸入方式」手動加入「Mixduo」。"
@@ -612,11 +612,16 @@ public final class StudioViewModel: ObservableObject {
             if bundleURL.pathExtension == "app" && bundleURL.standardizedFileURL != targetURL.standardizedFileURL {
                 // Copy beside the target first, then swap, so a failed copy never leaves the user without Mixduo.
                 let staging = parentDir.appendingPathComponent(".Mixduo-\(UUID().uuidString).app", isDirectory: true)
-                try fm.copyItem(at: bundleURL, to: staging)
-                if fm.fileExists(atPath: targetURL.path) {
-                    _ = try fm.replaceItemAt(targetURL, withItemAt: staging)
-                } else {
-                    try fm.moveItem(at: staging, to: targetURL)
+                do {
+                    try fm.copyItem(at: bundleURL, to: staging)
+                    if fm.fileExists(atPath: targetURL.path) {
+                        _ = try fm.replaceItemAt(targetURL, withItemAt: staging)
+                    } else {
+                        try fm.moveItem(at: staging, to: targetURL)
+                    }
+                } catch {
+                    try? fm.removeItem(at: staging)  // never leave a half-copied .app beside the real one
+                    throw error
                 }
                 checkInstallationStatus()
                 installFeedbackMessage = "已安裝。"
@@ -695,12 +700,6 @@ final class SandboxInteractiveNSView: NSView {
         let isShift = event.modifierFlags.contains(.shift)
         let isCtrl = event.modifierFlags.contains(.control)
 
-        if isOption && event.keyCode == 53 {
-            vm.unlockMeowBouncer()
-            needsDisplay = true
-            return
-        }
-
         // Option + 1..9 直接選取當前頁第 1..9 個同音候選字
         if isOption, let pageRelIdx = Self.optionNumberRankMap[event.keyCode] {
             let globalIdx = vm.engine.candidatePageIndex * DualTrackEngine.candidatePageSize + pageRelIdx
@@ -712,8 +711,8 @@ final class SandboxInteractiveNSView: NSView {
         switch event.keyCode {
         case 48: // Tab
             vm.processTab()
-        case 36, 76: // Return / Enter
-            vm.processEnter()
+        case 36, 76: // Return / Enter（Shift+Enter：圈選時加詞）
+            vm.processEnter(isShiftPressed: isShift)
         case 51: // Backspace
             vm.processBackspace()
         case 53: // Escape (三段式階層 Esc)
@@ -787,14 +786,18 @@ final class SandboxInteractiveNSView: NSView {
 // MARK: - Native NSWindowController Wrapper
 
 @MainActor
-public final class BilingualBopomofoStudioWindowController: NSWindowController {
-    public static let shared = BilingualBopomofoStudioWindowController()
+public final class MixduoStudioWindowController: NSWindowController {
+    public static let shared = MixduoStudioWindowController()
 
     public let engine: DualTrackEngine
 
-    public init(engine: DualTrackEngine = DualTrackEngine(customPhraseManager: .shared, habitLearner: .shared)) {
+    public init() {
+        // 試打用學習資料的複本，打字不會寫進使用者真正的學習資料；學習頁管理的是 .shared。
+        let sandbox = LocalHabitLearner()
+        sandbox.copyContents(from: .shared)
+        let engine = DualTrackEngine(customPhraseManager: .shared, habitLearner: sandbox)
         self.engine = engine
-        let contentView = MixduoSettingsView(engine: engine)
+        let contentView = MixduoSettingsView(engine: engine, habits: .shared)
         let hostingController = NSHostingController(rootView: contentView)
 
         let window = NSWindow(

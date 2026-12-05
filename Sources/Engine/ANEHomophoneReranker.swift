@@ -79,17 +79,17 @@ public enum ContextualGrammarScorer {
             let zaiAgainSuffixes = ["回", "說", "見", "次", "三", "來", "去", "看", "想", "問", "買", "試", "決定", "考慮", "討論", "通知", "聯絡", "確認", "出發", "生", "造", "度", "添", "加上", "也"]
             let zaiAgainPrefixes = ["清楚", "之後", "然後", "稍後", "改天", "明天", "下次", "以後", "先", "一", "請", "不"]
 
-            for kw in zaiLocationIndicators where suffix.hasPrefix(kw) || suffix.contains(kw) {
+            for kw in zaiLocationIndicators where suffix.hasPrefix(kw) || (kw.count >= 2 && suffix.contains(kw)) {
                 scores["在", default: 0] += 3.0
             }
             for kw in zaiPreIndicators where prefix.hasSuffix(kw) {
-                scores["在", default: 0] += 2.5
+                scores["在", default: 0] += (kw == "現" || kw == "正") ? 6.0 : 2.5
             }
             if suffix.hasPrefix("你的") || suffix.hasPrefix("我的") || suffix.hasPrefix("他的") {
                 scores["在", default: 0] += 3.5
             }
 
-            for kw in zaiAgainSuffixes where suffix.hasPrefix(kw) || suffix.contains(kw) {
+            for kw in zaiAgainSuffixes where suffix.hasPrefix(kw) || (kw.count >= 2 && suffix.contains(kw)) {
                 scores["再", default: 0] += 3.5
             }
             for kw in zaiAgainPrefixes where prefix.hasSuffix(kw) {
@@ -145,14 +145,16 @@ public enum ContextualGrammarScorer {
             for kw in wearObjects where suffix.hasPrefix(kw) || suffix.contains(kw) {
                 scores["戴", default: 0] += 4.0
             }
-            for kw in carryObjects where suffix.hasPrefix(kw) || suffix.contains(kw) {
+            // 時代、年代、取代… : the 代 belongs to a word, so 帶 gets no boost there.
+            let daiWordFormers = ["時", "年", "世", "現", "古", "取", "替", "交", "後", "歷", "當", "近", "朝"]
+            for kw in carryObjects where (suffix.hasPrefix(kw) || suffix.contains(kw)) && !daiWordFormers.contains(where: { prefix.hasSuffix($0) }) {
                 scores["帶", default: 0] += 4.0
             }
         }
 
         // 5. 「的」 vs 「得」 vs 「地」 (ㄉㄜ˙)
         if candidateSet.contains("的") && candidateSet.contains("得") {
-            let deVerbDegreeSuffixes = ["很", "好", "快", "慢", "多", "少", "早", "晚", "高", "低", "遠", "近", "出", "到", "起", "上", "下", "開", "完", "了", "不錯", "非常", "特別", "太"]
+            let deVerbDegreeSuffixes = ["很", "好", "快", "慢", "多", "少", "早", "晚", "高", "低", "遠", "近", "出", "到", "起", "上", "下", "開", "完", "了", "不", "不錯", "非常", "特別", "太"]
             let deVerbPrefixes = ["跑", "走", "吃", "睡", "做", "寫", "說", "唱", "跳", "看", "聽", "覺", "記", "懂", "值", "獲", "取", "贏", "變", "長"]
 
             for kw in deVerbPrefixes where prefix.hasSuffix(kw) {
@@ -160,7 +162,23 @@ public enum ContextualGrammarScorer {
                     scores["得", default: 0] += 4.0
                 }
             }
-            if scores["得", default: 0] == 0 {
+
+            if candidateSet.contains("地") {
+                let diAdverbPrefixes = ["慢慢", "高興", "認真", "開心", "仔細", "輕輕", "悄悄", "努力", "安靜", "迅速", "順利", "深深", "緊緊", "靜靜", "默默", "急忙", "專心", "耐心", "細心", "不斷", "不停", "逐漸", "漸漸"]
+                let diVerbSuffixes = ["走", "跑", "笑", "哭", "說", "看", "寫", "做", "完成", "回答", "工作", "學習", "玩", "睡", "坐", "站", "飛", "流", "點頭", "搖頭", "離開", "想", "聽", "拿", "放", "跳", "叫", "喊", "唱", "抱", "衝", "告訴", "問", "吃", "喝"]
+
+                // A verb followed by a noun-forming character is a noun (想法, 叫聲): 的 stays.
+                let nounTails: Set<Character> = ["法", "聲", "音", "者", "員", "物", "品", "具", "力", "量"]
+                for adv in diAdverbPrefixes where prefix.hasSuffix(adv) {
+                    if diVerbSuffixes.contains(where: { verb in
+                        suffix.hasPrefix(verb) && !(suffix.dropFirst(verb.count).first.map(nounTails.contains) ?? false)
+                    }) {
+                        scores["地", default: 0] += 4.0
+                    }
+                }
+            }
+
+            if scores["得", default: 0] == 0 && scores["地", default: 0] == 0 {
                 scores["的", default: 0] += 1.0
             }
         }
@@ -191,7 +209,85 @@ public enum ContextualGrammarScorer {
             }
         }
 
+        // 8. 「部」 vs 「不」 (ㄅㄨˋ)
+        if candidateSet.contains("部") && candidateSet.contains("不") {
+            let buMeasurePrefixes = ["這", "那", "一", "某", "每", "哪", "幾", "全"]
+            let buMeasureNouns = ["手機", "電影", "電腦", "車", "汽車", "作品", "影片", "書", "小說", "劇", "機器", "相機", "平板", "分", "份"]
+            let buNegationSuffixes = ["是", "會", "要", "能", "想", "好", "太", "知道", "喜歡", "錯", "對", "行", "一樣", "一定", "過", "用", "敢", "肯", "願"]
+
+            let hasMeasurePrefix = buMeasurePrefixes.contains(where: { prefix.hasSuffix($0) })
+            if hasMeasurePrefix && buMeasureNouns.contains(where: { suffix.hasPrefix($0) }) {
+                scores["部", default: 0] += 4.0
+            } else if buNegationSuffixes.contains(where: { suffix.hasPrefix($0) }) {
+                scores["不", default: 0] += 2.5
+            }
+        }
+
+        // 9. 「每」 vs 「美」 (ㄇㄟˇ)：後面接量詞（每個、每天、每一）。不收「人／日／分／年」（美人、美日、美分、
+        //    美年達），前面是程度副詞時是形容詞「美」（很美一年、好美）。
+        if candidateSet.contains("每") && candidateSet.contains("美") {
+            let measures = ["個", "天", "次", "月", "週", "位", "件", "本", "張", "樣", "種", "隔", "當", "一", "晚", "早", "秒", "小時", "星期", "禮拜"]
+            let degree = ["很", "好", "太", "真", "最", "更", "超", "蠻", "挺", "多", "非常", "這麼", "那麼"]
+            if measures.contains(where: { suffix.hasPrefix($0) }) && !degree.contains(where: { prefix.hasSuffix($0) }) {
+                scores["每", default: 0] += 4.0
+            }
+        }
+
+        // 10. 「向」 vs 「相」 (ㄒㄧㄤˋ)：後面接對象（向主管、向大家）。不收方位詞（真相後、照相前），
+        //     前一字與「相」成詞時（真相、照相、互相、首相）也不改。
+        if candidateSet.contains("向") && candidateSet.contains("相") {
+            let targets = ["主管", "老闆", "老師", "大家", "家人", "客戶", "你", "我", "他", "她"]
+            let xiangWords = ["真", "照", "互", "首", "長", "色", "宰", "丞", "競", "亮", "變", "面", "手", "皮", "卿", "實"]
+            if targets.contains(where: { suffix.hasPrefix($0) }) && !xiangWords.contains(where: { prefix.hasSuffix($0) }) {
+                scores["向", default: 0] += 4.0
+            }
+        }
+
         return scores
+    }
+}
+
+/// Context-based choice among single-character homophones (的/得/地, 在/再, 帶/戴, 已/以 …) in a composed
+/// sentence. Deterministic and cheap, so it can run on every recomposition; the composer alone cannot
+/// tell them apart because it only sees word frequencies.
+public enum HomophoneRefiner {
+    /// `chars[i]` is the composed character for `readings[i]`; returns the sentence with confusable
+    /// characters replaced by the best-scoring candidate for their reading. Characters stay unchanged
+    /// when no rule fires (the winner needs a score of at least 2.0 and must beat the current character's).
+    public static func refine(chars: [String], readings: [String]) -> [String] {
+        guard chars.count == readings.count else { return chars }
+        var out = chars
+        for i in out.indices {
+            guard let group = ANEHomophoneReranker.confusionGroups[readings[i]],
+                  group.allSatisfy({ $0.count == 1 }), ANEHomophoneReranker.mayReplace(out[i], reading: readings[i]) else { continue }
+            let prefix = String(out[..<i].joined().suffix(8))
+            let suffix = String(out[(i + 1)...].joined().prefix(8))
+            let scores = ContextualGrammarScorer.score(prefix: prefix, candidates: group, suffix: suffix)
+            // 2.0: the scorer's weak default for 的 (1.0) is not evidence, and must not undo 覺得/記得.
+            if let best = scores.max(by: { $0.value < $1.value }), best.value >= 2.0,
+               best.value > (scores[out[i]] ?? 0) {
+                out[i] = best.key
+            }
+        }
+        return out
+    }
+
+    /// The same for words of two or more characters (權利/權力, 反應/反映) as the composer segmented them;
+    /// `keys[i]` is `words[i]`'s reading without spaces, as in `confusionGroups`.
+    public static func refineWords(_ words: [String], keys: [String]) -> [String] {
+        guard words.count == keys.count else { return words }
+        var out = words
+        for i in out.indices where out[i].count >= 2 {
+            guard let group = ANEHomophoneReranker.confusionGroups[keys[i]], group.contains(out[i]) else { continue }
+            let prefix = String(out[..<i].joined().suffix(8))
+            let suffix = String(out[(i + 1)...].joined().prefix(8))
+            let scores = ContextualGrammarScorer.score(prefix: prefix, candidates: group, suffix: suffix)
+            if let best = scores.max(by: { $0.value < $1.value }), best.value >= 2.0,
+               best.value > (scores[out[i]] ?? 0) {
+                out[i] = best.key
+            }
+        }
+        return out
     }
 }
 
@@ -214,8 +310,18 @@ public final class ANEHomophoneReranker: @unchecked Sendable {
         "ㄓㄨㄥㄓˇ": ["終止", "中止"],
         "ㄅㄨˋㄓˇ": ["不只", "不止"],
         "ㄧˇ": ["已", "以"],
-        "ㄇㄟˇ": ["每", "美"]
+        "ㄇㄟˇ": ["每", "美"],
+        "ㄅㄨˋ": ["部", "不"],
+        "ㄒㄧㄤˋ": ["相", "向"]
     ]
+
+    /// Characters context rules may replace but never pick: the composer's frequent 代 where 帶 was meant
+    /// (出門帶鑰匙). Any other character outside the group (像 for ㄒㄧㄤˋ) is left alone.
+    public static let replaceableOutsiders: [String: Set<String>] = ["ㄉㄞˋ": ["代"]]
+
+    public static func mayReplace(_ character: String, reading: String) -> Bool {
+        (confusionGroups[reading]?.contains(character) ?? false) || (replaceableOutsiders[reading]?.contains(character) ?? false)
+    }
 
     public init(backend: HomophoneScoringBackend = ANECoreMLBackend()) {
         self.backend = backend

@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
-import BilingualBopomofoEngine
+import MixduoEngine
 
 // MARK: - Brand design tokens
 
-private enum Brand {
+enum Brand {
     static let indigo = Color(red: 0.36, green: 0.36, blue: 0.95)
     static let green = Color(red: 0.16, green: 0.6, blue: 0.42)
     static let sidebar = Color(nsColor: .underPageBackgroundColor)
@@ -18,8 +18,8 @@ private enum Brand {
 public struct MixduoSettingsView: View {
     @StateObject private var vm: StudioViewModel
 
-    public init(engine: DualTrackEngine = DualTrackEngine()) {
-        _vm = StateObject(wrappedValue: StudioViewModel(engine: engine))
+    public init(engine: DualTrackEngine = DualTrackEngine(), habits: LocalHabitLearner? = nil) {
+        _vm = StateObject(wrappedValue: StudioViewModel(engine: engine, habits: habits))
     }
 
     public var body: some View {
@@ -300,7 +300,7 @@ private struct GeneralPage: View {
             StatusHero(vm: vm)
 
             Card(title: "中英切換") {
-                CardRow(showDivider: false) {
+                CardRow(showDivider: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("平常不用切換，中英文會依按鍵自動判斷。想連續打英文時再切到純英文模式：")
                             .font(.system(size: 12)).foregroundStyle(.secondary)
@@ -313,9 +313,15 @@ private struct GeneralPage: View {
                                        isSelected: vm.settings.shiftTogglePolicy == .doubleTapRightShift) {
                                 vm.settings.shiftTogglePolicy = .doubleTapRightShift
                             }
+                            ChoiceTile(title: "不用 Shift", detail: "改用下方的按鍵",
+                                       isSelected: vm.settings.shiftTogglePolicy == .off) {
+                                vm.settings.shiftTogglePolicy = .off
+                            }
                         }
                     }
                 }
+                ToggleRow(title: "Caps Lock 切換中英", detail: "開啟後 Caps Lock 不再用來鎖定大寫", isOn: $vm.settings.toggleOnCapsLock)
+                ToggleRow(title: "Control + 空白鍵 切換中英", detail: "與 macOS 預設的輸入法切換快捷鍵相同時，需先在系統設定停用", isOn: $vm.settings.toggleOnControlSpace, last: true)
             }
 
             Card(title: "打字") {
@@ -614,6 +620,29 @@ private struct LearningPage: View {
                 }
             }
 
+            Card(title: "選字與英文記憶") {
+                CardRow(showDivider: true) {
+                    HStack {
+                        Text("選字記憶").font(.system(size: 13))
+                        Spacer()
+                        Text("\(vm.selectionMemoryCount) 筆").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Button("清除") { vm.clearSelectionMemory() }
+                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.red)
+                            .disabled(vm.selectionMemoryCount == 0)
+                    }
+                }
+                CardRow(showDivider: false) {
+                    HStack {
+                        Text("英文用字").font(.system(size: 13))
+                        Spacer()
+                        Text("\(vm.englishUsageCount) 筆").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Button("清除") { vm.clearEnglishUsage() }
+                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.red)
+                            .disabled(vm.englishUsageCount == 0)
+                    }
+                }
+            }
+
             Card(title: "排除詞") {
                 CardRow(showDivider: !vm.excludedWords.isEmpty) {
                     HStack(spacing: 8) {
@@ -672,6 +701,10 @@ private struct TryItPage: View {
             Card(title: "試試看") {
                 ExampleRow(keys: "deve ⇥", result: "development") { vm.runScenarioEnglishTabCompletion() }
                 ExampleRow(keys: "ij3", result: "我（打反也能修正）") { vm.runScenarioInvertedBopomofo() }
+                ExampleRow(keys: "iphone ␣", result: "iPhone 風格英文單字，空白直接送出") { vm.runScenarioKeys("iphone ", note: "英文單字按空白直接送出。") }
+                ExampleRow(keys: "3.5", result: "含分隔符號的數字原樣輸出") { vm.runScenarioKeys("3.5", note: "數字保留為數字。") }
+                ExampleRow(keys: "284ru8 ␣", result: "大家（數字開頭接聲母，判為中文）") { vm.runScenarioKeys("284ru8 ", note: "數字鍵開頭但構成完整注音，判為中文。") }
+                ExampleRow(keys: "uwu0 ␣", result: "一天（無聲母音節漏按空白）") { vm.runScenarioKeys("uwu0 ", note: "漏按一聲也能斷字。") }
                 ExampleRow(keys: "5/4  1930", result: "數字直接輸出") { vm.runScenarioSmartNumericDate() }
                 ExampleRow(keys: "tj ap6294ul4g3", result: "出門帶鑰匙（AI 選字）", last: true) { vm.runScenarioAISelectDai() }
             }

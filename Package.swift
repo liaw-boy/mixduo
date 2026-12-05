@@ -2,36 +2,37 @@
 import PackageDescription
 
 let package = Package(
-    name: "BilingualBopomofo",
+    name: "Mixduo",
     platforms: [
         .macOS(.v13)
     ],
     products: [
-        .library(name: "BilingualBopomofoEngine", targets: ["BilingualBopomofoEngine"]),
-        .library(name: "BilingualBopomofoIMK", targets: ["BilingualBopomofoIMK"]),
-        .executable(name: "Mixduo", targets: ["BilingualBopomofo"]),
+        .library(name: "MixduoEngine", targets: ["MixduoEngine"]),
+        .library(name: "MixduoIMK", targets: ["MixduoIMK"]),
+        .executable(name: "Mixduo", targets: ["Mixduo"]),
     ],
     dependencies: [],
     targets: [
         .target(
-            name: "BilingualBopomofoEngine",
+            name: "MixduoEngine",
             path: "Sources/Engine",
-            resources: [.copy("Resources/lexicon.tsv")]
+            resources: [.copy("Resources/lexicon.tsv"), .copy("Resources/english.tsv")]
         ),
         .target(
-            name: "BilingualBopomofoIMK",
-            dependencies: ["BilingualBopomofoEngine"],
+            name: "MixduoIMK",
+            dependencies: ["MixduoEngine"],
             path: "Sources/IMKApp"
         ),
         .executableTarget(
-            name: "BilingualBopomofo",
-            dependencies: ["BilingualBopomofoEngine", "BilingualBopomofoIMK"],
+            name: "Mixduo",
+            dependencies: ["MixduoEngine", "MixduoIMK"],
             path: "Sources/Executable"
         ),
         .testTarget(
-            name: "BilingualBopomofoTests",
-            dependencies: ["BilingualBopomofoEngine", "BilingualBopomofoIMK"],
-            path: "Tests"
+            name: "MixduoTests",
+            dependencies: ["MixduoEngine", "MixduoIMK"],
+            path: "Tests",
+            exclude: ["Fixtures"]  // read from the source tree via #filePath, not bundled
         ),
     ]
 )

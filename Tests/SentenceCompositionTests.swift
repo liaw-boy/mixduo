@@ -1,32 +1,21 @@
 import XCTest
 import Darwin
-@testable import BilingualBopomofoEngine
+@testable import MixduoEngine
 
 /// Accuracy and resource benchmark for the McBopomofo-derived lexicon + whole-sentence composition.
 final class SentenceCompositionTests: XCTestCase {
-    /// Everyday sentences with their standard readings (first tone unmarked, neutral tone ˙).
-    static let corpus: [(text: String, readings: String)] = [
-        ("我們今天去看電影", "ㄨㄛˇ ㄇㄣ˙ ㄐㄧㄣ ㄊㄧㄢ ㄑㄩˋ ㄎㄢˋ ㄉㄧㄢˋ ㄧㄥˇ"),
-        ("明天早上開會", "ㄇㄧㄥˊ ㄊㄧㄢ ㄗㄠˇ ㄕㄤˋ ㄎㄞ ㄏㄨㄟˋ"),
-        ("這個問題很重要", "ㄓㄜˋ ㄍㄜ˙ ㄨㄣˋ ㄊㄧˊ ㄏㄣˇ ㄓㄨㄥˋ ㄧㄠˋ"),
-        ("謝謝你的幫忙", "ㄒㄧㄝˋ ㄒㄧㄝ˙ ㄋㄧˇ ㄉㄜ˙ ㄅㄤ ㄇㄤˊ"),
-        ("我已經吃飽了", "ㄨㄛˇ ㄧˇ ㄐㄧㄥ ㄔ ㄅㄠˇ ㄌㄜ˙"),
-        ("請問洗手間在哪裡", "ㄑㄧㄥˇ ㄨㄣˋ ㄒㄧˇ ㄕㄡˇ ㄐㄧㄢ ㄗㄞˋ ㄋㄚˇ ㄌㄧˇ"),
-        ("台灣的天氣很熱", "ㄊㄞˊ ㄨㄢ ㄉㄜ˙ ㄊㄧㄢ ㄑㄧˋ ㄏㄣˇ ㄖㄜˋ"),
-        ("我們下午三點見面", "ㄨㄛˇ ㄇㄣ˙ ㄒㄧㄚˋ ㄨˇ ㄙㄢ ㄉㄧㄢˇ ㄐㄧㄢˋ ㄇㄧㄢˋ"),
-        ("這家餐廳的東西很好吃", "ㄓㄜˋ ㄐㄧㄚ ㄘㄢ ㄊㄧㄥ ㄉㄜ˙ ㄉㄨㄥ ㄒㄧ˙ ㄏㄣˇ ㄏㄠˇ ㄔ"),
-        ("他正在準備考試", "ㄊㄚ ㄓㄥˋ ㄗㄞˋ ㄓㄨㄣˇ ㄅㄟˋ ㄎㄠˇ ㄕˋ"),
-        ("想清楚再回答我", "ㄒㄧㄤˇ ㄑㄧㄥ ㄔㄨˇ ㄗㄞˋ ㄏㄨㄟˊ ㄉㄚˊ ㄨㄛˇ"),
-        ("出門記得帶鑰匙", "ㄔㄨ ㄇㄣˊ ㄐㄧˋ ㄉㄜ˙ ㄉㄞˋ ㄧㄠˋ ㄕ˙"),
-        ("電腦突然當機了", "ㄉㄧㄢˋ ㄋㄠˇ ㄊㄨ ㄖㄢˊ ㄉㄤˋ ㄐㄧ ㄌㄜ˙"),
-        ("我覺得這樣比較好", "ㄨㄛˇ ㄐㄩㄝˊ ㄉㄜ˙ ㄓㄜˋ ㄧㄤˋ ㄅㄧˇ ㄐㄧㄠˋ ㄏㄠˇ"),
-        ("學生在圖書館讀書", "ㄒㄩㄝˊ ㄕㄥ ㄗㄞˋ ㄊㄨˊ ㄕㄨ ㄍㄨㄢˇ ㄉㄨˊ ㄕㄨ"),
-        ("你什麼時候有空", "ㄋㄧˇ ㄕㄣˊ ㄇㄜ˙ ㄕˊ ㄏㄡˋ ㄧㄡˇ ㄎㄨㄥˋ"),
-        ("這件事情要盡快處理", "ㄓㄜˋ ㄐㄧㄢˋ ㄕˋ ㄑㄧㄥˊ ㄧㄠˋ ㄐㄧㄣˇ ㄎㄨㄞˋ ㄔㄨˇ ㄌㄧˇ"),
-        ("公司明年會擴大營業", "ㄍㄨㄥ ㄙ ㄇㄧㄥˊ ㄋㄧㄢˊ ㄏㄨㄟˋ ㄎㄨㄛˋ ㄉㄚˋ ㄧㄥˊ ㄧㄝˋ"),
-        ("祝你生日快樂", "ㄓㄨˋ ㄋㄧˇ ㄕㄥ ㄖˋ ㄎㄨㄞˋ ㄌㄜˋ"),
-        ("我晚點再回你訊息", "ㄨㄛˇ ㄨㄢˇ ㄉㄧㄢˇ ㄗㄞˋ ㄏㄨㄟˊ ㄋㄧˇ ㄒㄩㄣˋ ㄒㄧˊ"),
-    ]
+    /// Evaluation set (Tests/Fixtures/composition_eval.tsv): tag, sentence, readings as typed in Taiwan
+    /// (first tone unmarked, neutral tone ˙). Fictional sentences; see Tools/make_eval_readings.py.
+    static let corpus: [(tag: String, text: String, readings: String)] = {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/composition_eval.tsv")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").compactMap { line in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard !line.hasPrefix("#"), f.count == 3 else { return nil }
+            return (String(f[0]), String(f[1]), String(f[2]))
+        }
+    }()
 
     private var lexicon: LexiconStore!
 
@@ -43,25 +32,44 @@ final class SentenceCompositionTests: XCTestCase {
         XCTAssertGreaterThan(lexicon.entryCount, 150_000)
     }
 
+    func testHomophoneRefinerUsesContextAndKeepsWordsIntact() {
+        let r = { (text: String, readings: String) in
+            HomophoneRefiner.refine(chars: text.map(String.init), readings: readings.split(separator: " ").map(String.init)).joined()
+        }
+        XCTAssertEqual(r("先吃飯在出發", "ㄒㄧㄢ ㄔ ㄈㄢˋ ㄗㄞˋ ㄔㄨ ㄈㄚ"), "先吃飯再出發")
+        XCTAssertEqual(r("慢慢的走", "ㄇㄢˋ ㄇㄢˋ ㄉㄜ˙ ㄗㄡˇ"), "慢慢地走")
+        XCTAssertEqual(r("我覺得好", "ㄨㄛˇ ㄐㄩㄝˊ ㄉㄜ˙ ㄏㄠˇ"), "我覺得好")  // no evidence: 得 is not turned into 的
+    }
+
     func testUnknownSyllableIsKeptNotDropped() {
         let out = SentenceComposer.compose(readings: ["ㄨㄛˇ", "ㄅㄧㄤ"], lookup: lexicon.lookup)
         XCTAssertEqual(out.map(\.word).joined(), "我ㄅㄧㄤ")
     }
 
-    /// Reports character accuracy; fails only below a floor so the number can be tracked as the engine improves.
+    /// Reports character and sentence accuracy (overall and per homophone tag); fails only below floors
+    /// so the numbers can be tracked as the lexicon and engine improve.
     func testWholeSentenceAccuracy() {
+        XCTAssertGreaterThan(Self.corpus.count, 90, "evaluation fixture missing")
         var correctChars = 0, totalChars = 0, exactSentences = 0
+        var byTag: [String: (ok: Int, total: Int)] = [:]
         var misses: [String] = []
         for item in Self.corpus {
             let readings = item.readings.split(separator: " ").map(String.init)
-            let output = SentenceComposer.compose(readings: readings, lookup: lexicon.lookup).map(\.word).joined()
+            XCTAssertEqual(readings.count, item.text.count, item.text)
+            let composed = SentenceComposer.compose(readings: readings, lookup: lexicon.lookup).map(\.word).joined()
+            let output = HomophoneRefiner.refine(chars: composed.map(String.init), readings: readings).joined()
             let expected = Array(item.text), actual = Array(output)
             totalChars += expected.count
             correctChars += zip(expected, actual).filter { $0 == $1 }.count
-            if output == item.text { exactSentences += 1 } else { misses.append("\(item.text) → \(output)") }
+            let ok = output == item.text
+            if ok { exactSentences += 1 } else { misses.append("\(item.text) → \(output)") }
+            let tag = item.tag.isEmpty ? "一般" : item.tag
+            byTag[tag, default: (0, 0)].ok += ok ? 1 : 0
+            byTag[tag, default: (0, 0)].total += 1
         }
         let charAccuracy = Double(correctChars) / Double(totalChars)
         print("[accuracy] chars \(String(format: "%.1f", charAccuracy * 100))%  sentences \(exactSentences)/\(Self.corpus.count)")
+        for (tag, v) in byTag.sorted(by: { $0.key < $1.key }) { print("[accuracy] \(tag) \(v.ok)/\(v.total)") }
         misses.forEach { print("[miss] \($0)") }
         XCTAssertGreaterThan(charAccuracy, 0.85)
     }

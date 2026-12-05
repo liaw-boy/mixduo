@@ -1,5 +1,5 @@
 import XCTest
-@testable import BilingualBopomofoEngine
+@testable import MixduoEngine
 
 final class TraditionalIMEMechanicsTests: XCTestCase {
     private func typeKeys(_ keys: String, into engine: DualTrackEngine) -> EngineAction? {
@@ -54,7 +54,8 @@ final class TraditionalIMEMechanicsTests: XCTestCase {
         XCTAssertEqual(engine.mode, .candidateSelecting)
         XCTAssertEqual(engine.candidatePageIndex, 1)
         XCTAssertEqual(engine.selectedCandidateIndex, 9)
-        XCTAssertEqual(page2Action.displayText, engine.activeCandidates[9])
+        // Paging only moves the highlight; the composition keeps its character until one is picked.
+        XCTAssertEqual(page2Action.displayText, "是")
 
         // 在第 2 頁按數字鍵 "2" -> 選取第 2 頁第 2 個字 (global index = 10) 並退出選字模式
         let expectedChar = engine.activeCandidates[10]
@@ -153,11 +154,130 @@ final class TraditionalIMEMechanicsTests: XCTestCase {
         _ = engine.handleLeftArrow(isShiftPressed: true)
         XCTAssertEqual(engine.selectionRange, 2..<4)
 
-        // 按 Enter 確認圈詞 -> 自動把「開始」(ㄎㄞㄕˇ) 加入 CustomPhraseManager，且句子仍留在組字區
-        let enterAction = engine.handleEnter()
-        XCTAssertNotNil(enterAction)
+        // 按 Shift+Enter 確認圈詞 -> 把「開始」(ㄎㄞㄕˇ) 加入 CustomPhraseManager，且句子仍留在組字區
+        let addAction = engine.addSelectionAsPhrase()
+        XCTAssertNotNil(addAction)
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "測試開始")
         XCTAssertEqual(engine.lastAddedCustomPhrase, "開始")
         XCTAssertNil(engine.selectionRange)
         XCTAssertTrue(engine.customPhraseManager.lookupChinesePhrases(reading: "ㄎㄞㄕˇ").contains("開始"))
+
+        // Plain Enter with a selection commits the text instead of silently adding a phrase.
+        _ = engine.handleLeftArrow(isShiftPressed: true)
+        guard let enter = engine.handleEnter(), case .commitText(let text) = enter.type else { return XCTFail("Enter must commit") }
+        XCTAssertEqual(text, "測試開始")
+    }
+
+    func testInlineDisplayTextHasNoBracketsOrParens() {
+        let engine = DualTrackEngine()
+        let bopoAction = typeKeys("su", into: engine)
+        XCTAssertEqual(bopoAction?.displayText, "ㄋㄧ")
+
+        engine.reset()
+        let mixedBopoAction = typeKeys("ji3su", into: engine)
+        XCTAssertEqual(mixedBopoAction?.displayText, "我ㄋㄧ")
+
+        engine.reset()
+        let englishAction = typeKeys("hel", into: engine)
+        XCTAssertEqual(englishAction?.displayText, "hel")
+        XCTAssertNotNil(englishAction?.englishPrediction)
+
+        let afterBackspace = engine.handleBackspace()
+        XCTAssertEqual(afterBackspace.displayText, "he")
+
+        engine.reset()
+        let mixedEnglishAction = typeKeys("ji3hel", into: engine)
+        XCTAssertEqual(mixedEnglishAction?.displayText, "我hel")
+
+        let enterAction = engine.handleEnter()
+        XCTAssertEqual(enterAction?.type, .commitText("我 hel"))
+    }
+
+    func testSymbolPaletteAndPunctuationEdgeCases() {
+        let engine = DualTrackEngine()
+
+        // 1. 反引號 ` 呼叫 27 個符號表，按數字鍵 3 選取「、」
+        let paletteAction = engine.handleInput(char: "`")
+        XCTAssertEqual(paletteAction.chineseCandidates.count, 27)
+        XCTAssertEqual(engine.mode, .candidateSelecting)
+        let picked = engine.handleInput(char: "3")
+        XCTAssertEqual(picked.displayText, "、")
+        XCTAssertEqual(engine.mode, .bilingual)
+
+        // 2. Ctrl+; -> 全形「；」、Shift+; -> 「：」
+        engine.reset()
+        _ = typeKeys("ji3", into: engine) // 我
+        let semi = engine.handleInput(char: ";", isCtrlPressed: true)
+        XCTAssertEqual(semi.displayText, "我；")
+        let colon = engine.handleInput(char: ":", isShiftPressed: true)
+        XCTAssertEqual(colon.displayText, "我；：")
+
+        // 3. 有中文前文時 ( 自動轉全形「（」；無中文前文時保留半形「(」
+        let fullParen = engine.handleInput(char: "(", isShiftPressed: true)
+        XCTAssertTrue(fullParen.displayText.contains("（"))
+
+        engine.reset()
+        let halfParen = engine.handleInput(char: "(", isShiftPressed: true)
+        XCTAssertTrue(halfParen.displayText.contains("("))
+        XCTAssertFalse(halfParen.displayText.contains("（"))
+
+        // 4. 連續 Backspace 刪空組字區後狀態完全歸零
+        _ = typeKeys("ji3su3", into: engine) // 我你
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "我你")
+        _ = engine.handleBackspace()
+        let cleared = engine.handleBackspace()
+        XCTAssertEqual(cleared.displayText, "")
+        XCTAssertTrue(engine.committedChineseSegments.isEmpty)
+        XCTAssertTrue(engine.rawInputBuffer.isEmpty)
+    }
+
+    func testShiftUppercaseEnglishAndAllKeyMechanics() {
+        let engine = DualTrackEngine()
+
+        // 按住 Shift + A 打大寫英文：不轉注音，直接進入英文組字
+        let capA = engine.handleInput(char: "A", isShiftPressed: true)
+        XCTAssertEqual(capA.displayText, "A")
+        XCTAssertEqual(engine.currentSyllable, "")
+
+        // 接著打小寫 pple -> 顯示完整 "Apple"
+        let apple = typeKeys("pple", into: engine)
+        XCTAssertEqual(apple?.displayText, "Apple")
+
+        // 按 Enter 直接送出 "Apple"
+        let committed = engine.handleEnter()
+        XCTAssertEqual(committed?.type, .commitText("Apple"))
+
+        // 中英混打：先打中文「我」，再按 Shift+M 打 "Mac" + 空白送出
+        _ = typeKeys("ji3", into: engine)
+        _ = engine.handleInput(char: "M", isShiftPressed: true)
+        let mac = typeKeys("ac ", into: engine)
+        XCTAssertEqual(mac?.type, .commitText("我 Mac "))
+    }
+
+    func testSymbolPaletteNavigationAndEnterSelection() {
+        let engine = DualTrackEngine()
+        _ = typeKeys("ji3", into: engine) // 我
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "我")
+
+        // 按 ` 開啟 27 符號表，此時不該覆蓋前面的「我」
+        let palette = engine.handleInput(char: "`")
+        XCTAssertEqual(palette.chineseCandidates.count, 27)
+        XCTAssertEqual(engine.mode, .candidateSelecting)
+
+        // 按 ↓ 移動到第 2 個符號「。」並按 Enter 插入「我。」
+        _ = engine.handleDownArrow()
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "我")
+        XCTAssertEqual(engine.selectedCandidateIndex, 1)
+
+        let enterSym = engine.handleEnter()
+        XCTAssertEqual(enterSym?.displayText, "我。")
+        XCTAssertEqual(engine.mode, .bilingual)
+
+        // 再按 ` + Space 翻到第 2 頁第 1 個「（）」，按 Enter 插入
+        _ = engine.handleInput(char: "`")
+        _ = engine.handleInput(char: " ")
+        XCTAssertEqual(engine.selectedCandidateIndex, 9)
+        let enterPage2 = engine.handleEnter()
+        XCTAssertEqual(enterPage2?.displayText, "我。（）")
     }
 }

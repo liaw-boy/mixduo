@@ -36,10 +36,16 @@ public final class LexiconStore: @unchecked Sendable {
     /// Never uses `Bundle.module`, whose accessor crashes when the bundle is absent; an input method
     /// must keep working (on the small built-in tables) rather than crash.
     public static let shared: LexiconStore? = {
-        if let url = Bundle.main.url(forResource: "lexicon", withExtension: "tsv") {
-            return try? LexiconStore(url: url)
+        guard let url = bundledResourceURL(name: "lexicon", ext: "tsv") else { return nil }
+        return try? LexiconStore(url: url)
+    }()
+
+    /// Finds a file shipped in the engine's resources (app bundle or SwiftPM resource bundle).
+    public static func bundledResourceURL(name: String, ext: String) -> URL? {
+        if let url = Bundle.main.url(forResource: name, withExtension: ext) {
+            return url
         }
-        let resourceBundleName = "BilingualBopomofo_BilingualBopomofoEngine.bundle"
+        let resourceBundleName = "Mixduo_MixduoEngine.bundle"
         let ownBundle = Bundle(for: LexiconStore.self)
         let searchDirectories = [
             Bundle.main.resourceURL, Bundle.main.bundleURL,
@@ -47,12 +53,12 @@ public final class LexiconStore: @unchecked Sendable {
         ].compactMap { $0 }
         for directory in searchDirectories {
             if let bundle = Bundle(url: directory.appendingPathComponent(resourceBundleName)),
-               let url = bundle.url(forResource: "lexicon", withExtension: "tsv") {
-                return try? LexiconStore(url: url)
+               let url = bundle.url(forResource: name, withExtension: ext) {
+                return url
             }
         }
         return nil
-    }()
+    }
 
     /// All entries for an exact reading (syllables separated by single spaces), most common first.
     public func lookup(_ reading: String) -> [Entry] {

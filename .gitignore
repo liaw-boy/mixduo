@@ -6,3 +6,10 @@
 .env
 *.p12
 *.mobileprovision
+dist/
+__pycache__/
+*.pyc
+# Local knowledge graph and research notes: machine-specific paths, not part of the product
+graphify-out/
+reports/
+research_notes/

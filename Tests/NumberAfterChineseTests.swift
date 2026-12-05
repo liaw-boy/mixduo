@@ -1,0 +1,96 @@
+import XCTest
+@testable import MixduoEngine
+
+/// Numbers typed right after Chinese, and the evaluation sentences typed as real Dachen keys.
+final class NumberAfterChineseTests: XCTestCase {
+    private func run(_ keys: String) -> String { MixedTypingEvalTests.run(keys) }
+
+    func testNumbersAfterChineseStayNumbers() {
+        XCTAssertEqual(run("ru84ek6g43.5 j04"), "價格是 3.5 萬")
+        XCTAssertEqual(run("ji32026 "), "我 2026")
+        XCTAssertEqual(run("ji32026"), "我 2026")         // Enter
+        XCTAssertEqual(run("g41930su06"), "是 1930 年")   // next key an initial
+    }
+
+    func testDigitKeysAfterChineseStayChineseWhenTheySpellCharacters() {
+        XCTAssertEqual(run("ji3ap7cp3284"), "我們很大")      // Enter
+        XCTAssertEqual(run("ji3ap7cp3284 "), "我們很大")     // space
+        XCTAssertEqual(run("ji3ap7cp3284ru8 "), "我們很大家")
+        XCTAssertEqual(run("g45 "), "是之")                 // no tone key: Chinese, as at the start
+    }
+
+    func testDigitSyllableAfterSpaceCommittedChineseIsChinese() {
+        XCTAssertEqual(run("ji3docker 187"), "我 docker 吧")  // space committed 我 docker, then 吧 (ㄅㄚ˙)
+        XCTAssertEqual(run("ji3docker 187 "), "我 docker 吧")
+        XCTAssertEqual(run("ji3docker 1930 "), "我 docker 1930 ")  // no tonal syllable: still a number
+        XCTAssertEqual(run("docker 187"), "docker 187")      // nothing Chinese before
+    }
+
+    func testSeparatedNumbersWithColon() {
+        XCTAssertEqual(run("12:30 "), "12:30 ")
+        XCTAssertEqual(run("su3u.31:1 2k7"), "你有 1:1 的")
+        XCTAssertEqual(run("su3u.31:12k7"), "你有 1:1 的")    // 2 starts 的 (ㄉ), not the number
+        XCTAssertEqual(run("su3u.33.52k7"), "你有 3.5 的")
+        XCTAssertEqual(run("ji312:302u03"), "我 12:30 點")
+        XCTAssertEqual(run("5/32u03"), "整點")              // 5/3 spells 整: not a number
+        XCTAssertEqual(run("2/32l4"), "等到")
+        XCTAssertEqual(run("5/45l4"), "證照")
+        XCTAssertEqual(run("su3u.31:1u3"), "你有 1:1 以")      // u (ㄧ) after a whole number starts Chinese
+        XCTAssertEqual(run("ru84ek6g43.5j04"), "價格是 3.5 萬")  // no space after 3.5
+    }
+
+    func testOrdinalSurvivesRecomposition() {
+        XCTAssertEqual(run("5k4g42u43ek4"), "這是第 3 個")
+    }
+
+    func testTabCommitEndsTheChineseContextForDigits() {
+        let engine = DualTrackEngine()
+        for ch in "ji3 hello" { _ = engine.handleInput(char: ch) }
+        _ = engine.handleTab()
+        XCTAssertFalse(engine.followsChinese)
+    }
+
+    func testComposedChineseStaysVisibleWhileTypingDigits() {
+        let engine = DualTrackEngine()
+        for ch in "ru84ek6g4" { _ = engine.handleInput(char: ch) }
+        var display = ""
+        for ch in "3.5" { display = engine.handleInput(char: ch).displayText ?? "" }
+        XCTAssertEqual(display, "價格是3.5")
+    }
+
+    func testEnterEndsTheChineseContextForDigits() {
+        let engine = DualTrackEngine()
+        for ch in "ji3docker " { _ = engine.handleInput(char: ch) }
+        XCTAssertTrue(engine.followsChinese)
+        _ = engine.handleEnter()
+        XCTAssertFalse(engine.followsChinese)
+        for ch in "187" { _ = engine.handleInput(char: ch) }
+        guard case .commitText(let text) = engine.handleEnter()?.type else { return XCTFail("no commit") }
+        XCTAssertEqual(text, "187")
+    }
+
+    /// Dachen key for each bopomofo symbol, from the parser's own table.
+    private static let keyForSymbol: [Character: Character] = Dictionary(
+        BopomofoParser.daqianMap.map { ($0.value.symbol, $0.key) }, uniquingKeysWith: { first, _ in first })
+
+    private static func keys(forReadings readings: String) -> String {
+        readings.split(separator: " ").map { syllable -> String in
+            let keys = String(syllable.compactMap { keyForSymbol[$0] })
+            return "ˊˇˋ˙".contains(syllable.last!) ? keys : keys + " "
+        }.joined()
+    }
+
+    /// Typing the evaluation sentences key by key: no digit or letter may leak into the Chinese.
+    func testEvaluationSentencesTypedAsKeysNeverLeakDigits() {
+        let rows = SentenceCompositionTests.corpus
+        XCTAssertGreaterThan(rows.count, 90)
+        var correct = 0
+        for row in rows {
+            let out = run(Self.keys(forReadings: row.readings))
+            XCTAssertFalse(out.contains(where: \.isASCII), "\(row.text) typed as \(out)")
+            if out == row.text { correct += 1 }
+        }
+        print("[typed-keys] \(correct)/\(rows.count)")
+        XCTAssertGreaterThanOrEqual(correct, 88, "typed-keys regression")
+    }
+}
