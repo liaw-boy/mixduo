@@ -33,7 +33,7 @@ final class DualTrackEngineTests: XCTestCase {
         guard case .commitText(let text) = action.type else {
             return XCTFail("expected commit, got \(action.type)")
         }
-        XCTAssertTrue(text.hasSuffix("github "), text)
+        XCTAssertTrue(text.hasSuffix("GitHub "), text)
         XCTAssertFalse(text.hasPrefix("github"), "Chinese prefix must be kept: \(text)")
         XCTAssertTrue(engine.rawInputBuffer.isEmpty && engine.committedChineseSegments.isEmpty)
     }
@@ -329,13 +329,13 @@ final class MixedTypingEvalTests: XCTestCase {
         ("go ", "go ", "English word that is also a valid syllable"),
         ("ok ", "ok ", "English word that is also a valid syllable"),
         ("up ", "up ", "English word that is also a valid syllable"),
-        ("iphone ", "iphone ", "brand word outside the dictionary"),
-        ("youtube ", "youtube ", "brand word outside the dictionary"),
+        ("iphone ", "iPhone ", "brand word outside the dictionary"),
+        ("youtube ", "YouTube ", "brand word outside the dictionary"),
         ("docker ", "docker ", "tech word outside the dictionary"),
         ("3.5 ", "3.5 ", "decimal number"),
         ("1,000 ", "1,000 ", "thousands separator"),
         ("uwu0 ", "一天", "first tone omitted after a syllable with no initial"),
-        ("ru42k7294iphone ep tj/ 2u04vu04", "記得帶 iphone 跟充電線", "single-character homophones decided by context"),
+        ("ru42k7294iphone ep tj/ 2u04vu04", "記得帶 iPhone 跟充電線", "single-character homophones decided by context"),
         ("2u04vu04", "電線", "phrase in the lexicon"),
         ("tj/ 2u04vu04", "充電線", "compound missing from the lexicon"),
         ("ru42k7294", "記得帶", "verb at the end of a Chinese run"),
@@ -371,13 +371,13 @@ final class EnglishFallbackAndNumberTests: XCTestCase {
     private func run(_ keys: String) -> String { MixedTypingEvalTests.run(keys) }
 
     func testUnknownEnglishRunCommitsKeysNotBopomofoFragments() {
-        XCTAssertEqual(run("iphone "), "iphone ")
+        XCTAssertEqual(run("iphone "), "iPhone ")
         XCTAssertEqual(run("capslock"), "capslock")  // Enter instead of space
         XCTAssertEqual(run("capslock "), "capslock ")  // caps + lock, both in the dictionary
         XCTAssertEqual(run("docker "), "docker ")  // its split-off 虧喝 is undone
-        XCTAssertEqual(run("ji3iphone "), "我 iphone ")  // Chinese before the run is kept
+        XCTAssertEqual(run("ji3iphone "), "我 iPhone ")  // Chinese before the run is kept
         XCTAssertEqual(run("ji3ul4docker "), "我要 docker ")  // and is recomposed without the undone 虧喝
-        XCTAssertEqual(run("ji3294iphone "), "我代 iphone ")  // a syllable typed with digit keys is not undone with it
+        XCTAssertEqual(run("ji3294iphone "), "我代 iPhone ")  // a syllable typed with digit keys is not undone with it
     }
 
     func testHandPickedHomophoneIsNotFlippedByLaterContext() {
@@ -474,5 +474,37 @@ final class CompletionKeyTests: XCTestCase {
         for ch in "ji3su" { _ = engine.handleInput(char: ch) }
         XCTAssertEqual(engine.handleRawCommit()?.type, .commitText("我su"))
         XCTAssertTrue(engine.rawInputBuffer.isEmpty && engine.committedChineseSegments.isEmpty)
+    }
+}
+
+final class EnglishCasingTests: XCTestCase {
+    private func run(_ keys: String) -> String { MixedTypingEvalTests.run(keys) }
+
+    func testBrandNamesGetTheirCasing() {
+        XCTAssertEqual(EnglishCasing.apply("iphone"), "iPhone")
+        XCTAssertEqual(EnglishCasing.apply("IPHONE"), "IPHONE")     // typed with Shift: kept
+        XCTAssertEqual(EnglishCasing.apply("docker"), "docker")     // commands stay lowercase
+        XCTAssertEqual(run("ji3iphone "), "我 iPhone ")
+        XCTAssertEqual(run("youtube "), "YouTube ")
+    }
+}
+
+final class RawCommitShiftSpaceTests: XCTestCase {
+    private func run(_ keys: String) -> String {
+        let engine = DualTrackEngine(); var out = ""
+        for ch in keys {
+            // "⇧" marks Shift+Space
+            let action = ch == "⇧" ? engine.handleInput(char: " ", isShiftPressed: true) : engine.handleInput(char: ch)
+            if case .commitText(let text) = action.type { out += text }
+        }
+        if case .commitText(let text)? = engine.handleEnter()?.type { out += text }
+        return out
+    }
+
+    func testShiftSpaceSendsKeysAsTyped() {
+        XCTAssertEqual(run("up⇧"), "up ")                 // space alone would give 因
+        XCTAssertEqual(run("ji3up⇧"), "我 up ")           // composed Chinese before it is kept
+        XCTAssertEqual(run("kubectl⇧"), "kubectl ")       // split-off fragments come back as keys
+        XCTAssertEqual(run("⇧"), "")                      // nothing typed: not consumed here
     }
 }

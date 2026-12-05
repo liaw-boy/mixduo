@@ -24,18 +24,18 @@
 英文像注音	on 	on␣
 英文像注音	我 ok 	{ㄨㄛˇ}ok␣
 英文像注音	好 no 	{ㄏㄠˇ}no␣
-字典外英文	iphone 	iphone␣
+字典外英文	iPhone 	iphone␣
 字典外英文	docker 	docker␣
 字典外英文	kubectl 	kubectl␣
 字典外英文	figma 	figma␣
-字典外英文	github 	github␣
-字典外英文	macbook 	macbook␣
-字典外英文	airpods 	airpods␣
-字典外英文	chatgpt 	chatgpt␣
+字典外英文	GitHub 	github␣
+字典外英文	MacBook 	macbook␣
+字典外英文	AirPods 	airpods␣
+字典外英文	ChatGPT 	chatgpt␣
 字典外英文	wifi 	wifi␣
 字典外英文	ubuntu 	ubuntu␣
 字典外英文	nginx 	nginx␣
-字典外英文	youtube 	youtube␣
+字典外英文	YouTube 	youtube␣
 字典外英文	netflix 	netflix␣
 字典外英文	spotify 	spotify␣
 字典外英文	我用 figma 畫圖	{ㄨㄛˇ ㄩㄥˋ}figma {ㄏㄨㄚˋ ㄊㄨˊ}
@@ -124,17 +124,17 @@
 中英交界	開 zoom 會議	{ㄎㄞ}zoom {ㄏㄨㄟˋ ㄧˋ}
 中英交界	傳 line 給你	{ㄔㄨㄢˊ}line {ㄍㄟˇ ㄋㄧˇ}
 中英交界	用 google 查一下	{ㄩㄥˋ}google {ㄔㄚˊ ㄧ ㄒㄧㄚˋ}
-中英交界	記得帶 iphone 跟充電線	{ㄐㄧˋ ㄉㄜ˙ ㄉㄞˋ}iphone {ㄍㄣ ㄔㄨㄥ ㄉㄧㄢˋ ㄒㄧㄢˋ}
+中英交界	記得帶 iPhone 跟充電線	{ㄐㄧˋ ㄉㄜ˙ ㄉㄞˋ}iphone {ㄍㄣ ㄔㄨㄥ ㄉㄧㄢˋ ㄒㄧㄢˋ}
 中英交界	這個 bug 已經修好了	{ㄓㄜˋ ㄍㄜ˙}bug {ㄧˇ ㄐㄧㄥ ㄒㄧㄡ ㄏㄠˇ ㄌㄜ˙}
 中英交界	請把 docker 重新啟動	{ㄑㄧㄥˇ ㄅㄚˇ}docker {ㄔㄨㄥˊ ㄒㄧㄣ ㄑㄧˇ ㄉㄨㄥˋ}
 中英交界	下午三點在 google 開會	{ㄒㄧㄚˋ ㄨˇ ㄙㄢ ㄉㄧㄢˇ ㄗㄞˋ}google {ㄎㄞ ㄏㄨㄟˋ}
 中英交界	我明天要開 meeting	{ㄨㄛˇ ㄇㄧㄥˊ ㄊㄧㄢ ㄧㄠˋ ㄎㄞ}meeting
 中英交界	要不要 merge	{ㄧㄠˋ ㄅㄨˋ ㄧㄠˋ}merge
-中英交界	我在 github 上發 issue	{ㄨㄛˇ ㄗㄞˋ}github {ㄕㄤˋ ㄈㄚ}issue
-中英交界	用 chatgpt 翻譯	{ㄩㄥˋ}chatgpt {ㄈㄢ ㄧˋ}
+中英交界	我在 GitHub 上發 issue	{ㄨㄛˇ ㄗㄞˋ}github {ㄕㄤˋ ㄈㄚ}issue
+中英交界	用 ChatGPT 翻譯	{ㄩㄥˋ}chatgpt {ㄈㄢ ㄧˋ}
 中英交界	趕快 commit 吧	{ㄍㄢˇ ㄎㄨㄞˋ}commit {ㄅㄚ˙}
 中英交界	他的 email 是什麼	{ㄊㄚ ㄉㄜ˙}email {ㄕˋ ㄕㄣˊ ㄇㄜ˙}
-中英交界	買 iphone 15	{ㄇㄞˇ}iphone 15
+中英交界	買 iPhone 15	{ㄇㄞˇ}iphone 15
 操作順序		{ㄨㄛˇ}⌫
 操作順序	我你	{ㄨㄛˇ}⏎{ㄋㄧˇ}
 操作順序	你	{ㄨㄛˇ}⌫{ㄋㄧˇ}

@@ -740,7 +740,7 @@ public final class DualTrackEngine: @unchecked Sendable {
 
     /// Commits the composed Chinese prefix followed by `word` (auto-spaced) and clears the composition.
     private func commitBufferAsEnglish(_ word: String) -> EngineAction {
-        let combined = committedChineseSegments.joined() + word
+        let combined = committedChineseSegments.joined() + EnglishCasing.apply(word)
         let formatted = autoSpaceAfterEnglish ? ChineseEnglishAutoSpacer.format(combined) + " " : combined
         habitLearner.recordCommittedText(formatted, isPureEnglishMode: false)
         reset()
@@ -972,6 +972,21 @@ public final class DualTrackEngine: @unchecked Sendable {
             return EngineAction(type: .passThrough)
         }
 
+        // 1.1 Shift+Space: the keys being typed go out exactly as typed, plus a space, when the automatic
+        // Chinese/English decision got it wrong (the English keys split into Chinese fragments come back too).
+        if char == " " && isShiftPressed && mode != .candidateSelecting && !(splitOffKeys + rawInputBuffer).isEmpty {
+            let keys = splitOffKeys + rawInputBuffer
+            if cursorIndex == committedChineseSegments.count, runSegmentStart <= committedChineseSegments.count {
+                committedChineseSegments.removeSubrange(runSegmentStart...)
+                if committedReadings.count > runSegmentStart { committedReadings.removeSubrange(runSegmentStart...) }
+            }
+            let combined = committedChineseSegments.joined() + keys
+            let text = (autoSpaceAfterEnglish ? ChineseEnglishAutoSpacer.format(combined) : combined) + " "
+            habitLearner.recordCommittedText(text, isPureEnglishMode: false)
+            reset()
+            return EngineAction(type: .commitText(text))
+        }
+
         // 1.2 選字模式 (支援空白鍵 Space 翻頁、1~9 與 asdfghjkl 快速選字)
         if mode == .candidateSelecting {
             if char == " " {
@@ -1082,7 +1097,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                 if (!isSingleValidSyllable || !splitOffKeys.isEmpty), !isReplayingRun,
                    let split = splitAfterEnglishPrefix(toneSymbol: char == " " ? "" : String(toneSymbol)),
                    englishRunToCommit() != nil {  // drops the Chinese fragments the English keys were split into
-                    appendChinesePhrase(text: split.prefix, reading: "")
+                    appendChinesePhrase(text: EnglishCasing.apply(split.prefix), reading: "")
                     habitLearner.recordEnglishUsage(word: split.prefix.lowercased(), into: englishTrie)
                     rawInputBuffer = ""
                     currentSyllable = ""
@@ -1449,9 +1464,9 @@ public final class DualTrackEngine: @unchecked Sendable {
         cursorIndex = start
         // The split-off characters may have re-picked earlier ones during composition; recompose without them.
         if start > 0 { _ = applyPhraseCollocation(endingAt: start) }
-        rawInputBuffer = keys
+        rawInputBuffer = EnglishCasing.apply(keys)
         currentSyllable = ""
-        return keys
+        return rawInputBuffer
     }
 
     /// Keys of the current syllable split before its second initial, when the syllable has no initial of
