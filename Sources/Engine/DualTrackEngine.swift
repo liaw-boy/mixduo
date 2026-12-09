@@ -147,6 +147,7 @@ public final class DualTrackEngine: @unchecked Sendable {
     }
 
     public func reset() {
+        spaceEndedNumberIndex = nil
         if mode == .candidateSelecting {
             mode = .bilingual
         }
@@ -703,6 +704,14 @@ public final class DualTrackEngine: @unchecked Sendable {
 
     /// 剩 10 GB: the 般 that 10 + space spelled right before an English unit was the number.
     private func restoreNumber(beforeEnglishUnit word: String) {
+        // 檔案有 25 + space + MB: the number kept no space of its own, so give back the one typed.
+        if let i = spaceEndedNumberIndex, i == committedChineseSegments.count - 1, cursorIndex == i + 1,
+           word.first?.isLetter == true, word.allSatisfy(\.isASCII), committedReadings.indices.contains(i),
+           committedReadings[i].isEmpty, committedChineseSegments[i].allSatisfy({ $0.isASCII && !$0.isLetter && $0 != " " }) {
+            committedChineseSegments[i] += " "
+            spaceEndedNumberIndex = nil
+            return
+        }
         guard Self.englishUnits.contains(word), cursorIndex == committedChineseSegments.count,
               let last = committedReadings.indices.last, last == committedChineseSegments.count - 1,
               !manuallySelectedIndices.contains(last), let digits = Self.digitsSpelled(by: committedReadings[last]) else { return }
@@ -1060,6 +1069,8 @@ public final class DualTrackEngine: @unchecked Sendable {
     private(set) var precedingChinese = ""
     /// Set by handleEnter, so a sentence auto-committed by 。 inside handleInput keeps the context cleared.
     private var sentenceEnded = false
+    /// The number segment that space ended after Chinese (檔案有 25 + space), until something else follows it.
+    private var spaceEndedNumberIndex: Int?
 
     public func handleInput(
         char: Character,
@@ -1276,6 +1287,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                         return replayAsChinese(keys: rawInputBuffer + " ")
                     }
                     insertSegmentAtCursor(text: rawInputBuffer, reading: "", markManual: true)
+                    spaceEndedNumberIndex = cursorIndex - 1
                     rawInputBuffer = ""
                     currentSyllable = ""
                     return buildCompositionAction()

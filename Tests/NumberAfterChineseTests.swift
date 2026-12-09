@@ -31,6 +31,9 @@ final class NumberAfterChineseTests: XCTestCase {
         XCTAssertEqual(run("{ㄆㄠˇ ㄌㄜ˙}5␣{ㄍㄨㄥ ㄌㄧˇ}"), "跑了 5 公里")
         XCTAssertEqual(run("{ㄨㄣ ㄉㄨˋ ㄕˋ}28␣{ㄉㄨˋ}"), "溫度是 28 度")
         XCTAssertEqual(run("{ㄧㄥˋ ㄉㄧㄝˊ ㄓˇ ㄕㄥˋ}10␣GB"), "硬碟只剩 10 GB")
+        XCTAssertEqual(run("{ㄉㄤˇ ㄢˋ ㄧㄡˇ}25␣MB"), "檔案有 25 MB")      // the typed space survives
+        XCTAssertEqual(run("{ㄉㄤˇ ㄢˋ ㄧㄡˇ}25␣MB␣"), "檔案有 25 MB ")
+        XCTAssertEqual(run("{ㄉㄤˇ ㄢˋ ㄧㄡˇ}25MB"), "檔案有 25MB")        // none typed, none added
         XCTAssertEqual(run("{ㄨㄛˇ ㄕˋ}5␣"), "我是之")                 // no unit: still Chinese
         XCTAssertEqual(run("{ㄓㄜˋ ㄍㄜ˙ ㄉㄢ ㄩㄢˊ}"), "這個單元")          // a word of its own
         XCTAssertTrue(run("{ㄕˊ ㄅㄚ ㄍㄨㄥ ㄐㄧㄣ}").hasPrefix("十八"))  // after a Chinese numeral
