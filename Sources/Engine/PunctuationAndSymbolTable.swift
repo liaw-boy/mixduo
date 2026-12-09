@@ -81,6 +81,18 @@ public enum PunctuationAndSymbolTable: Sendable {
         return nil
     }
 
+    /// Other symbols on the same key, for ↓ on a typed symbol (「 → 『 [ 【 …); the symbol itself comes first.
+    public static func variants(of symbol: String) -> [String]? {
+        guard let group = variantGroups.first(where: { $0.contains(symbol) }) else { return nil }
+        return [symbol] + group.filter { $0 != symbol }
+    }
+
+    private static let variantGroups: [[String]] = [
+        ["「", "『", "[", "【", "〔", "［", "{", "｛"], ["」", "』", "]", "】", "〕", "］", "}", "｝"],
+        ["，", ","], ["、", "，", "'", "\\"], ["：", ":"], ["；", ";"], ["？", "?"], ["！", "!"],
+        ["（", "(", "〈", "《"], ["）", ")", "〉", "》"],
+    ]
+
     /// Maps home-row selection keys (asdfghjkl) to 0-based candidate indices (0...8).
     public static func homeRowCandidateIndex(for char: Character) -> Int? {
         switch char {

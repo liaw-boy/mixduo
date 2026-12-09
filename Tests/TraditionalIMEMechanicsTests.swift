@@ -280,4 +280,16 @@ final class TraditionalIMEMechanicsTests: XCTestCase {
         let enterPage2 = engine.handleEnter()
         XCTAssertEqual(enterPage2?.displayText, "我。（）")
     }
+
+    func testDownArrowOnASymbolOffersTheOtherSymbolsOfItsKey() {
+        let engine = DualTrackEngine()
+        for ch in "ji3[" { _ = engine.handleInput(char: ch) }
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "我「")
+        _ = engine.handleDownArrow()
+        XCTAssertEqual(engine.mode, .candidateSelecting)
+        XCTAssertEqual(Array(engine.activeCandidates.prefix(3)), ["「", "『", "["])
+        _ = engine.selectCandidateInCurrentPage(2)   // key 3
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "我[")
+        XCTAssertEqual(engine.handleEnter()?.type, .commitText("我["))
+    }
 }

@@ -177,7 +177,8 @@ public final class DualTrackEngine: @unchecked Sendable {
         selectingTargetIndex = targetIdx
 
         guard targetIdx < committedReadings.count, !committedReadings[targetIdx].isEmpty else {
-            activeCandidates = [committedChineseSegments[targetIdx]]
+            let text = committedChineseSegments[targetIdx]
+            activeCandidates = PunctuationAndSymbolTable.variants(of: text) ?? [text]
             selectedCandidateIndex = 0
             return
         }
