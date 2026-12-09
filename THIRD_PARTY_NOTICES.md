@@ -299,3 +299,10 @@ least three times. Each source is used under the Open Government Data License, v
 
 - 資料來源：法務部全國法規資料庫（https://law.moj.gov.tw/），依政府資料開放授權條款第1版。
 - 資料來源：文化部、大陸委員會、國家發展委員會新聞稿（政府資料開放平臺 https://data.gov.tw/），依政府資料開放授權條款第1版。
+
+## BopoMola mixed words and brand casings (CC0 1.0)
+
+`Sources/Engine/MixedWords.swift` (single-syllable rows of `data/lexicon/mixed-words.tsv`) and some entries
+of `Sources/Engine/EnglishCasing.swift` come from BopoMola (https://github.com/Nanako0129/BopoMola), whose
+data files are dedicated to the public domain under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/). No attribution is required; it is given as a courtesy.

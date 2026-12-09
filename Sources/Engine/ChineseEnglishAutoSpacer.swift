@@ -5,12 +5,23 @@ public enum ChineseEnglishAutoSpacer {
         let chars = Array(text)
         guard chars.count > 1 else { return text }
 
+        // Mixed words (CP值, K書) are one word: no space inside them.
+        var glued = Set<Int>()
+        for word in MixedWords.writings where text.contains(word) {
+            var from = text.startIndex
+            while let range = text.range(of: word, range: from..<text.endIndex) {
+                let start = text.distance(from: text.startIndex, to: range.lowerBound)
+                glued.formUnion((start + 1)..<(start + word.count))
+                from = range.upperBound
+            }
+        }
+
         var output: [Character] = []
         output.reserveCapacity(chars.count + 8)
 
         for i in 0..<chars.count {
             let current = chars[i]
-            if let previous = output.last {
+            if let previous = output.last, !glued.contains(i) {
                 if shouldInsertSpace(between: previous, and: current) {
                     output.append(" ")
                 }

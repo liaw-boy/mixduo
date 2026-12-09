@@ -1136,6 +1136,27 @@ public final class DualTrackEngine: @unchecked Sendable {
             }
         }
 
+        // 2.5 A run started with a Shift capital is English (BopoMola's rule): its lowercase keys are not spelled
+        // as bopomofo. Space or a tone key may still end it in Chinese: capitals + one syllable in MixedWords
+        // (CP + ㄓˊ = CP值, K + ㄕㄨ = K書), or a tone key after a syllable at its end (Kevin + ji3 = Kevin 我).
+        if isShiftRun, !isShiftPressed, !isCtrlPressed, char == " " || BopomofoParser.isToneKey(char),
+           cursorIndex == committedChineseSegments.count, let split = shiftRunSplit(endingWith: char) {
+            rawInputBuffer = ""
+            currentSyllable = ""
+            if let word = split.mixedWord {
+                _ = appendChinesePhrase(text: word, reading: "")
+                startRun()
+                return buildCompositionAction()
+            }
+            _ = appendChinesePhrase(text: EnglishCasing.apply(split.english), reading: "")
+            startRun()
+            isReplayingRun = true
+            defer { isReplayingRun = false }
+            var last = EngineAction(type: .updateComposition)
+            for key in split.rest + String(char) { last = handleInput(char: key) }
+            return last
+        }
+
         // 3. 聲調觸發檢測 (Tone Trigger: 3, 4, 6, 7 或 空白鍵)
         if !isShiftPressed && !isCtrlPressed && BopomofoParser.isToneKey(char) && !currentSyllable.isEmpty {
             if let toneSymbol = BopomofoParser.bopomofoSymbol(for: char)?.symbol {
@@ -1426,7 +1447,7 @@ public final class DualTrackEngine: @unchecked Sendable {
         if rawInputBuffer.isEmpty { startRun() }
         rawInputBuffer.append(char)
 
-        if !isShiftPressed && !isCtrlPressed, let bopomofoKey = BopomofoParser.bopomofoSymbol(for: char) {
+        if !isShiftPressed && !isCtrlPressed && !isShiftRun, let bopomofoKey = BopomofoParser.bopomofoSymbol(for: char) {
             if bopomofoKey.type == .initial && !currentSyllable.isEmpty {
                 let hasInitialAlready = currentSyllable.contains { InvertedBopomofoSorter.symbolRank($0) == 0 }
                 let hasMedialOrFinal = currentSyllable.contains {
@@ -1624,6 +1645,43 @@ public final class DualTrackEngine: @unchecked Sendable {
             }
         }
         return nil
+    }
+
+    /// The run began with a capital, which only Shift types: English, so its keys are not read as bopomofo.
+    private var isShiftRun: Bool {
+        guard !isReplayingAsChinese, let first = rawInputBuffer.first else { return false }
+        return first.isASCII && first.isUppercase
+    }
+
+    /// Where a Shift-started run ends in Chinese at `key` (space or a tone key); nil keeps it English.
+    /// Mixed word: the run is capitals then keys forming exactly one syllable with `key`, listed in MixedWords.
+    /// Tail: on a tone key only, its last 2–3 lowercase keys in initial→medial→final order form a syllable.
+    private func shiftRunSplit(endingWith key: Character) -> (english: String, rest: String, mixedWord: String?)? {
+        let keys = rawInputBuffer
+        let tone = key == " " ? "" : String(BopomofoParser.bopomofoSymbol(for: key)?.symbol ?? " ")
+        let reading = { (part: Substring) -> String? in
+            let symbols = part.compactMap { $0.isLowercase || $0.isNumber || "-,./;".contains($0) ? BopomofoParser.bopomofoSymbol(for: $0) : nil }
+            guard symbols.count == part.count, !symbols.contains(where: { $0.type == .tone }) else { return nil }
+            let joined = String(symbols.map(\.symbol))
+            let base = self.autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(joined) : joined
+            return self.bopomofoParser.lookup(syllables: base + tone).contains(where: { !Self.isBopomofoText($0) }) ? base + tone : nil
+        }
+        let capitals = keys.prefix { $0.isASCII && $0.isUppercase }
+        let tail = keys.dropFirst(capitals.count)
+        if !tail.isEmpty, capitals.count <= 16, let syllable = reading(tail),
+           let word = MixedWords.word(capitals: String(capitals), reading: syllable) {
+            return (String(capitals), String(tail), word)
+        }
+        guard key != " " else { return nil }
+        let cuts = [3, 2].filter { length in
+            guard keys.count > length else { return false }
+            let end = keys.suffix(length)
+            let ranks = end.compactMap { BopomofoParser.bopomofoSymbol(for: $0).flatMap { InvertedBopomofoSorter.symbolRank($0.symbol) } }
+            return ranks.count == length && zip(ranks, ranks.dropFirst()).allSatisfy { $0 < $1 } && reading(end) != nil
+        }
+        // Prefer the cut leaving a dictionary word (Kevin + ji3, not Kevi + nji3), else the longest syllable.
+        guard let cut = cuts.first(where: { englishTrie.searchExact(word: keys.dropLast($0).lowercased()) }) ?? cuts.first else { return nil }
+        return (String(keys.dropLast(cut)), String(keys.suffix(cut)), nil)
     }
 
     /// Re-types `keys` (the current run) with the omitted-first-tone split no longer held back by English prefixes.
