@@ -297,6 +297,5 @@ from the following open data; no text from these sources is included, only pair 
 least three times. Each source is used under the Open Government Data License, version 1.0
 (政府資料開放授權條款－第1版), https://data.gov.tw/license, which is compatible with CC BY 4.0.
 
-- 資料來源：立法院開放資料服務平台／立法院公報（https://data.ly.gov.tw/），依政府資料開放授權條款第1版。
 - 資料來源：法務部全國法規資料庫（https://law.moj.gov.tw/），依政府資料開放授權條款第1版。
 - 資料來源：文化部、大陸委員會、國家發展委員會新聞稿（政府資料開放平臺 https://data.gov.tw/），依政府資料開放授權條款第1版。
