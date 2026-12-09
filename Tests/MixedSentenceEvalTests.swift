@@ -4,7 +4,7 @@ import XCTest
 /// 300 fictional mixed Chinese-English sentences (Tests/Fixtures/mixed_eval.tsv, from mixed_eval_sentences.txt via
 /// Tools/make_mixed_eval.py), typed as real keys and reported per category. Fails only below `baseline`.
 final class MixedSentenceEvalTests: XCTestCase {
-    static let baseline = 0
+    static let baseline = 235
 
     func testMixedSentences() {
         let cases = AdversarialEvalTests.loadCases("mixed_eval.tsv")
