@@ -26,6 +26,16 @@ final class NumberAfterChineseTests: XCTestCase {
         XCTAssertEqual(run("docker 187"), "docker 187")      // nothing Chinese before
     }
 
+    func testDigitSyllableBeforeAUnitIsANumberAtCommit() {
+        let run = { (readings: String) in AdversarialEvalTests.run(AdversarialEvalTests.keys(for: readings)) }
+        XCTAssertEqual(run("{ㄆㄠˇ ㄌㄜ˙}5␣{ㄍㄨㄥ ㄌㄧˇ}"), "跑了 5 公里")
+        XCTAssertEqual(run("{ㄨㄣ ㄉㄨˋ ㄕˋ}28␣{ㄉㄨˋ}"), "溫度是 28 度")
+        XCTAssertEqual(run("{ㄧㄥˋ ㄉㄧㄝˊ ㄓˇ ㄕㄥˋ}10␣GB"), "硬碟只剩 10 GB")
+        XCTAssertEqual(run("{ㄨㄛˇ ㄕˋ}5␣"), "我是之")                 // no unit: still Chinese
+        XCTAssertEqual(run("{ㄓㄜˋ ㄍㄜ˙ ㄉㄢ ㄩㄢˊ}"), "這個單元")          // a word of its own
+        XCTAssertTrue(run("{ㄕˊ ㄅㄚ ㄍㄨㄥ ㄐㄧㄣ}").hasPrefix("十八"))  // after a Chinese numeral
+    }
+
     func testSentenceEndingPunctuationEndsTheChineseContext() {
         let engine = DualTrackEngine()
         for ch in "ji3docker " { _ = engine.handleInput(char: ch) }

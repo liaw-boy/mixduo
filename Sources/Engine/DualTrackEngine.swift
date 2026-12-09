@@ -681,6 +681,54 @@ public final class DualTrackEngine: @unchecked Sendable {
         return changed
     }
 
+    /// 5, 10, 20, 28 + space spell 之, 般, 單, 搭 and stay Chinese alone; a unit right after shows they were
+    /// numbers (跑了 5 公里, 溫度是 28 度), unless the pair is a word itself (單元, 八度) or a Chinese numeral comes
+    /// before (十八公斤). Only at commit: mid-typing characters still change (安歲 becomes 安隧道).
+    private func restoreNumbersBeforeUnits() {
+        let total = committedChineseSegments.count
+        guard committedReadings.count == total else { return }
+        for i in 0..<max(0, total - 1) where !manuallySelectedIndices.contains(i) {
+            guard let digits = Self.digitsSpelled(by: committedReadings[i]),
+                  !(i > 0 && committedChineseSegments[i - 1].last.map { "零一二三四五六七八九十百千萬億兩幾".contains($0) } == true)
+            else { continue }
+            let following = committedChineseSegments[(i + 1)..<min(i + 3, total)].joined()
+            guard let unit = Self.unitsMarkingNumber.first(where: { following.hasPrefix($0) }),
+                  i + unit.count < total,
+                  !committedReadings[(i + 1)...(i + unit.count)].contains(where: \.isEmpty),
+                  !compositionCandidates(Array(committedReadings[i...(i + unit.count)]))
+                      .contains(where: { $0.word == committedChineseSegments[i] + unit }) else { continue }
+            setNumberSegment(at: i, to: digits)
+        }
+    }
+
+    /// 剩 10 GB: the 般 that 10 + space spelled right before an English unit was the number.
+    private func restoreNumber(beforeEnglishUnit word: String) {
+        guard Self.englishUnits.contains(word), cursorIndex == committedChineseSegments.count,
+              let last = committedReadings.indices.last, last == committedChineseSegments.count - 1,
+              !manuallySelectedIndices.contains(last), let digits = Self.digitsSpelled(by: committedReadings[last]) else { return }
+        setNumberSegment(at: last, to: digits + " ")  // the space was typed
+    }
+
+    private func setNumberSegment(at i: Int, to digits: String) {
+        committedChineseSegments[i] = digits
+        committedReadings[i] = ""
+        manuallySelectedIndices.insert(i)
+        ambiguousSlots.removeAll { $0.segmentIndex == i }
+    }
+
+    /// The digits a first-tone reading was typed with, when every key was a digit (ㄉㄚ = 28); else nil.
+    static func digitsSpelled(by reading: String) -> String? {
+        guard !reading.isEmpty, !reading.contains(where: { "ˊˇˋ˙ ".contains($0) }) else { return nil }
+        let digits = reading.compactMap { digitForSymbol[$0] }
+        return digits.count == reading.count ? String(digits) : nil
+    }
+
+    private static let digitForSymbol: [Character: Character] = Dictionary(uniqueKeysWithValues:
+        "012589".compactMap { digit in BopomofoParser.bopomofoSymbol(for: digit).map { ($0.symbol, digit) } })
+    static let unitsMarkingNumber = ["公里", "公斤", "公分", "公尺", "分鐘", "小時", "度", "趴", "歲", "倍", "折", "塊", "元"]
+    static let englishUnits: Set<String> = ["KB", "MB", "GB", "TB", "Mbps", "Gbps", "GHz", "MHz", "Hz",
+                                            "cm", "mm", "km", "kg", "ms", "fps", "mAh"]
+
     static let unitsAfterNumber: Set<String> = Set(
         "元塊角頁題吋度張個次年月日號點分秒歲人台臺支本件條樓名位天週章集層碼倍折趴字行份篇首部間隻輛杯碗瓶包盒雙對套項種場班級期區站克斤磅尺米升".map(String.init))
 
@@ -792,6 +840,8 @@ public final class DualTrackEngine: @unchecked Sendable {
 
     /// Commits the composed Chinese prefix followed by `word` (auto-spaced) and clears the composition.
     private func commitBufferAsEnglish(_ word: String) -> EngineAction {
+        restoreNumbersBeforeUnits()
+        restoreNumber(beforeEnglishUnit: word)
         let combined = committedChineseSegments.joined() + EnglishCasing.apply(word)
         let formatted = autoSpaceAfterEnglish ? ChineseEnglishAutoSpacer.format(combined) + " " : combined
         habitLearner.recordCommittedText(formatted, isPureEnglishMode: false)
@@ -900,8 +950,10 @@ public final class DualTrackEngine: @unchecked Sendable {
             ambiguousSlots: ambiguousSlots
         )
 
+        restoreNumbersBeforeUnits()
         let rawCombined: String
         if !committedChineseSegments.isEmpty {
+            restoreNumber(beforeEnglishUnit: rawInputBuffer)
             rawCombined = committedChineseSegments.joined() + EnglishCasing.apply(rawInputBuffer)
         } else {
             rawCombined = EnglishCasing.apply(rawInputBuffer)
@@ -1364,6 +1416,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                 return commitBufferAsEnglish(rawInputBuffer)
             }
             if !committedChineseSegments.isEmpty {
+                restoreNumbersBeforeUnits()
                 let rawText = committedChineseSegments.joined()
                 habitLearner.recordCommittedText(rawText, isPureEnglishMode: false)
                 let text = rawText + " "
