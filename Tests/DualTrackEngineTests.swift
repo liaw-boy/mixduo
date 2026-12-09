@@ -521,5 +521,9 @@ final class RawCommitShiftSpaceTests: XCTestCase {
         XCTAssertEqual(AdversarialEvalTests.run("ji3ul4emailru84"), "我要 email 價")
         XCTAssertEqual(AdversarialEvalTests.run("ji3ul4iphoneru8"), "我要 iPhone 家")
         XCTAssertEqual(AdversarialEvalTests.run("ji3ul4emailcl3"), "我要 email 好")
+        XCTAssertEqual(AdversarialEvalTests.run("ji3ul4excel187"), "我要 excel 吧")   // ㄅ is 1: excel's keys end in ㄍㄠ
+        // The next initial is an English ending key (ㄐ r, ㄎ d, ㄋ s, ㄗ y): not liner/lived/emails/wordy.
+        XCTAssertEqual(AdversarialEvalTests.run("ji3ul4lineru84"), "我要 line 價")
+        XCTAssertEqual(AdversarialEvalTests.run("ji3ul4windows0"), "我要 windows 安")
     }
 }

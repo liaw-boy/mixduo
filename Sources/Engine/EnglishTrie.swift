@@ -106,6 +106,12 @@ public final class EnglishTrie: @unchecked Sendable {
         return ranked.prefix(maxCount).map { $0.element }
     }
 
+    /// One word's score with the user's usage boost, without collecting the words that share its prefix.
+    public func frequency(of word: String) -> Int {
+        let lower = word.lowercased()
+        return storedEntry(for: lower).frequency + (usageBoosts[lower] ?? 0)
+    }
+
     /// The word's own spelling (e.g. "iPhone") and unboosted score, from the trie or the word list.
     private func storedEntry(for lowercased: String) -> (word: String, frequency: Int) {
         var current: TrieNode? = root

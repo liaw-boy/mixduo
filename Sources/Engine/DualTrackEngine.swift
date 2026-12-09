@@ -1548,8 +1548,13 @@ public final class DualTrackEngine: @unchecked Sendable {
                     currentSyllable.append(bopomofoKey.symbol)
                 } else {
                     // 一聲漏按空白鍵連打自動斷詞（例如連打「今天」rupwu0 忘了在 rup 後按空白鍵）
-                    let isEnglishPrefix = !isReplayingDeferredSplit &&
-                        !englishTrie.predict(prefix: rawInputBuffer, maxCount: 1).isEmpty
+                    // excel + ㄅ (1): a digit initial ends no English word, so a whole word before it is still English.
+                    let wholeWordBeforeDigit = char.isNumber && rawInputBuffer.count >= 4 &&
+                        rawInputBuffer.dropLast().allSatisfy(\.isLetter) &&
+                        englishTrie.searchExact(word: rawInputBuffer.dropLast().lowercased()) &&
+                        !habitLearner.excludedWords.contains(rawInputBuffer.dropLast().lowercased())
+                    let isEnglishPrefix = !isReplayingDeferredSplit && (wholeWordBeforeDigit ||
+                        !englishTrie.predict(prefix: rawInputBuffer, maxCount: 1).isEmpty)
                     if autoRecoverTyposAndOmissions && hasInitialAlready && hasMedialOrFinal &&
                        !rawInputBuffer.hasPrefix("~~") && isEnglishPrefix {
                         firstToneSplitDeferred = true
@@ -1721,6 +1726,8 @@ public final class DualTrackEngine: @unchecked Sendable {
     private func splitAfterEnglishPrefix(toneSymbol: String) -> (prefix: String, rest: String)? {
         let keys = splitOffKeys + rawInputBuffer
         guard keys.count >= 4, !keys.contains(where: BopomofoParser.isToneKey) else { return nil }
+        var found: (cut: Int, prefix: String, rest: String, score: Double, freq: Double)?
+        var longest = 0
         for cut in stride(from: keys.count - 1, through: 3, by: -1) {
             let prefix = String(keys.prefix(cut))
             let lower = prefix.lowercased()
@@ -1731,11 +1738,21 @@ public final class DualTrackEngine: @unchecked Sendable {
             guard symbols.count == rest.count, !symbols.contains(where: { $0.type == .tone }) else { continue }
             let joined = String(symbols.map(\.symbol))
             let reading = (autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(joined) : joined) + toneSymbol
-            if bopomofoParser.lookup(syllables: reading).contains(where: { !Self.isBopomofoText($0) }) {
-                return (prefix, rest)
+            guard bopomofoParser.lookup(syllables: reading).contains(where: { !Self.isBopomofoText($0) }) else { continue }
+            // line+r(ㄐ)u8 is liner + ㄧㄚ or line + ㄐㄧㄚ: a word one or two keys shorter (-r -d -s -y) that
+            // leaves its initial to the syllable wins when the syllable is more common, the word frequency nudging.
+            let score = bopomofoParser.scoredLookup(readings: [reading]).map(\.score).max() ?? -9
+            let freq = Double(max(1, englishTrie.frequency(of: lower)))
+            guard let best = found else { found = (cut, prefix, rest, score, freq); longest = cut; continue }
+            guard longest - cut <= 2 else { break }
+            guard symbols.first?.type == .initial else { continue }
+            // English in Chinese is mostly the base form (兩個 email), so an inflected longer word needs more support.
+            let inflection = ["s", "es", "d", "ed", "r", "er", "y"].contains(String(best.prefix.dropFirst(cut)).lowercased()) ? 0.4 : 0
+            if score - best.score + min(0.5, max(-0.5, log10(freq / best.freq))) + inflection > 0 {
+                found = (cut, prefix, rest, score, freq)
             }
         }
-        return nil
+        return found.map { ($0.prefix, $0.rest) }
     }
 
     /// The run began with a capital, which only Shift types: English, so its keys are not read as bopomofo.
