@@ -87,6 +87,8 @@ public final class DualTrackEngine: @unchecked Sendable {
     public var singleIAsEnglish: Bool = false
     public var autoPairBrackets: Bool = false
     public var useHomeRowSelectionKeys: Bool = false
+    /// Space with no bopomofo pending opens the candidates like ↓ (macOS Zhuyin) instead of sending the text.
+    public var spaceOpensCandidates: Bool = false
     public var autoCommitOnEndingPunctuation: Bool = true
     public var enableDeveloperTerms: Bool = false {
         didSet {
@@ -1136,6 +1138,11 @@ public final class DualTrackEngine: @unchecked Sendable {
             mode = .bilingual
         }
 
+        if spaceOpensCandidates, char == " ", !isShiftPressed, !isCtrlPressed, rawInputBuffer.isEmpty,
+           !committedChineseSegments.isEmpty, let action = handleDownArrow() {
+            return action
+        }
+
         // 1.3 反引號 ` 呼叫多頁中文標點與特殊符號表（對齊小麥注音 / 新注音）
         if char == "`" && !isShiftPressed && rawInputBuffer.isEmpty {
             activeCandidates = PunctuationAndSymbolTable.symbolPaletteCandidates
@@ -1234,6 +1241,23 @@ public final class DualTrackEngine: @unchecked Sendable {
                 var mergedCandidates = customCandidates + builtinCandidates.filter { !customCandidates.contains($0) }
                 var resolvedSyllable = fullSyllable
 
+                // 嗎 typed final first (8a7 = ㄚㄇ˙): the initial after the lone 8 settled it as a number (買 8 個),
+                // but the keys left are no syllable while the 8 joined to them is, so it was one inverted syllable.
+                if mergedCandidates.isEmpty, autoFixInvertedBopomofo, !isReplayingAsChinese,
+                   cursorIndex == committedChineseSegments.count, let last = committedChineseSegments.indices.last,
+                   committedReadings.count == committedChineseSegments.count, committedReadings[last].isEmpty,
+                   case let digit = committedChineseSegments[last], digit.count == 1, "890".contains(digit),
+                   let final = BopomofoParser.bopomofoSymbol(for: Character(digit))?.symbol,
+                   !bopomofoParser.lookup(syllables: InvertedBopomofoSorter.normalizeSyllable(String(final) + currentSyllable)
+                                          + (char == " " ? "" : String(toneSymbol))).isEmpty {
+                    committedChineseSegments.removeLast()
+                    committedReadings.removeLast()
+                    manuallySelectedIndices.remove(last)
+                    ambiguousSlots.removeAll { $0.segmentIndex == last }
+                    cursorIndex = committedChineseSegments.count
+                    return replayAsChinese(keys: digit + rawInputBuffer + String(char))
+                }
+
                 // Space after a whole English word that is not one valid bopomofo syllable: commit it as English
                 // (before typo recovery, which would otherwise force some Chinese character out of it).
                 // A syllable shorter than the buffer means it restarted mid-word, so the keys never formed one syllable.
@@ -1250,7 +1274,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                 // continue with the rest as a new syllable, so no Enter or space is needed in between.
                 if (!isSingleValidSyllable || !splitOffKeys.isEmpty), !isReplayingRun,
                    let split = splitAfterEnglishPrefix(toneSymbol: char == " " ? "" : String(toneSymbol)),
-                   englishRunToCommit() != nil {  // drops the Chinese fragments the English keys were split into
+                   englishRunToCommit(lettersOnly: false) != nil {  // drops the Chinese fragments the English keys were split into
                     appendChinesePhrase(text: EnglishCasing.apply(split.prefix), reading: "")
                     habitLearner.recordEnglishUsage(word: split.prefix.lowercased(), into: englishTrie)
                     rawInputBuffer = ""
@@ -1636,9 +1660,10 @@ public final class DualTrackEngine: @unchecked Sendable {
         return (splitOffKeys + rawInputBuffer).count - used
     }
 
-    private func englishRunToCommit() -> String? {
+    /// `lettersOnly` false: the caller already split off a bopomofo tail, whose keys may be digits (git + ㄐㄧㄚ = ru8).
+    private func englishRunToCommit(lettersOnly: Bool = true) -> String? {
         let keys = splitOffKeys + rawInputBuffer
-        guard keys.count >= 2, keys.allSatisfy({ $0.isASCII && $0.isLetter }),
+        guard keys.count >= 2, !lettersOnly || keys.allSatisfy({ $0.isASCII && $0.isLetter }),
               cursorIndex == committedChineseSegments.count,
               runSegmentStart <= committedChineseSegments.count else { return nil }
         let start = runSegmentStart

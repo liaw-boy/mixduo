@@ -514,4 +514,12 @@ final class RawCommitShiftSpaceTests: XCTestCase {
         XCTAssertEqual(run("kubectl⇧"), "kubectl ")       // split-off fragments come back as keys
         XCTAssertEqual(run("⇧"), "")                      // nothing typed: not consumed here
     }
+
+    func testEnglishBetweenChineseSurvivesASyllableTypedWithDigitKeys() {
+        // ㄐㄧㄚ is r u 8: the 8 once made the English part look like no English run, and it was dropped.
+        XCTAssertEqual(AdversarialEvalTests.run("ji3ul4gitru84"), "我要 git 價")
+        XCTAssertEqual(AdversarialEvalTests.run("ji3ul4emailru84"), "我要 email 價")
+        XCTAssertEqual(AdversarialEvalTests.run("ji3ul4iphoneru8"), "我要 iPhone 家")
+        XCTAssertEqual(AdversarialEvalTests.run("ji3ul4emailcl3"), "我要 email 好")
+    }
 }

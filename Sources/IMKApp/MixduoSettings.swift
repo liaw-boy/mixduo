@@ -13,6 +13,8 @@ public struct MixduoSettings: Codable, Equatable {
     public var autoRecoverTypos = true
     public var singleIAsEnglish = false
     public var autoPairBrackets = false
+    public var spaceOpensCandidates = false
+    public var homeRowSelectionKeys = false
     public var enableDeveloperTerms = false
     public var aiCorrection = true
     public var rememberHabitualSentences = true
@@ -34,6 +36,8 @@ public struct MixduoSettings: Codable, Equatable {
         autoRecoverTypos = try c.decodeIfPresent(Bool.self, forKey: .autoRecoverTypos) ?? d.autoRecoverTypos
         singleIAsEnglish = try c.decodeIfPresent(Bool.self, forKey: .singleIAsEnglish) ?? d.singleIAsEnglish
         autoPairBrackets = try c.decodeIfPresent(Bool.self, forKey: .autoPairBrackets) ?? d.autoPairBrackets
+        spaceOpensCandidates = try c.decodeIfPresent(Bool.self, forKey: .spaceOpensCandidates) ?? d.spaceOpensCandidates
+        homeRowSelectionKeys = try c.decodeIfPresent(Bool.self, forKey: .homeRowSelectionKeys) ?? d.homeRowSelectionKeys
         enableDeveloperTerms = try c.decodeIfPresent(Bool.self, forKey: .enableDeveloperTerms) ?? d.enableDeveloperTerms
         aiCorrection = try c.decodeIfPresent(Bool.self, forKey: .aiCorrection) ?? d.aiCorrection
         rememberHabitualSentences = try c.decodeIfPresent(Bool.self, forKey: .rememberHabitualSentences) ?? d.rememberHabitualSentences
@@ -81,6 +85,8 @@ public struct MixduoSettings: Codable, Equatable {
         engine.autoRecoverTyposAndOmissions = autoRecoverTypos
         engine.singleIAsEnglish = singleIAsEnglish
         engine.autoPairBrackets = autoPairBrackets
+        engine.spaceOpensCandidates = spaceOpensCandidates
+        engine.useHomeRowSelectionKeys = homeRowSelectionKeys
         engine.enableDeveloperTerms = enableDeveloperTerms
         engine.aiReranker.isEnabled = aiCorrection
         if aiCorrection { engine.lifecycleManager.enable() } else { engine.lifecycleManager.disable() }

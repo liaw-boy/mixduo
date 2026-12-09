@@ -181,4 +181,11 @@ final class EarlyToneKeyRecoveryTests: XCTestCase {
         XCTAssertEqual(run("su30 vup "), "你安心")
         XCTAssertEqual(run("g4j xm/6"), "是烏龍")
     }
+
+    func testFinalDigitTypedBeforeItsInitialIsOneInvertedSyllable() {
+        XCTAssertEqual(AdversarialEvalTests.run("8a7"), "嗎")              // ㄚㄇ˙
+        XCTAssertEqual(AdversarialEvalTests.run("ji3ul4ru8 8a7"), "我要家嗎")
+        XCTAssertEqual(AdversarialEvalTests.run("fu/3a93ek7"), "請買個")      // no lone digit: unaffected
+        XCTAssertEqual(AdversarialEvalTests.run("a938ek7"), "買 8 個")         // ㄍㄜ˙ is a syllable alone: still a number
+    }
 }

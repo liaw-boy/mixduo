@@ -292,4 +292,23 @@ final class TraditionalIMEMechanicsTests: XCTestCase {
         XCTAssertEqual(engine.committedChineseSegments.joined(), "我[")
         XCTAssertEqual(engine.handleEnter()?.type, .commitText("我["))
     }
+
+    func testSpaceOpensCandidatesLikeDownArrowWhenEnabled() {
+        let engine = DualTrackEngine()
+        for ch in "ji3ul4 " { _ = engine.handleInput(char: ch) }
+        XCTAssertEqual(engine.mode, .bilingual, "off by default: space sent the text")
+
+        let zhuyin = DualTrackEngine()
+        zhuyin.spaceOpensCandidates = true
+        for ch in "ji3ul4" { _ = zhuyin.handleInput(char: ch) }
+        _ = zhuyin.handleInput(char: " ")
+        XCTAssertEqual(zhuyin.mode, .candidateSelecting)
+        XCTAssertEqual(zhuyin.committedChineseSegments.joined(), "我要")
+        _ = zhuyin.handleInput(char: " ")                       // next page, as in macOS Zhuyin
+        XCTAssertEqual(zhuyin.mode, .candidateSelecting)
+        _ = zhuyin.handleEscape()
+        for ch in "rup " { _ = zhuyin.handleInput(char: ch) }   // with bopomofo pending, space is still the first tone
+        XCTAssertEqual(zhuyin.committedChineseSegments.count, 3)
+        XCTAssertEqual(zhuyin.mode, .bilingual)
+    }
 }

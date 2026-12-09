@@ -331,6 +331,8 @@ private struct GeneralPage: View {
                 ToggleRow(title: "修正鄰鍵錯字與漏打", detail: "按錯旁邊的鍵或漏打介音時仍能找到正確的字", isOn: $vm.settings.autoRecoverTypos)
                 ToggleRow(title: "單獨的 i 視為英文", detail: "打 i 加空白時輸出英文 I", isOn: $vm.settings.singleIAsEnglish)
                 ToggleRow(title: "自動補齊成對括號", detail: "打「（」時自動補上「）」", isOn: $vm.settings.autoPairBrackets)
+                ToggleRow(title: "空白鍵選字", detail: "注音打完後按空白開啟候選字，同 macOS 注音；關閉時空白鍵送出整段", isOn: $vm.settings.spaceOpensCandidates)
+                ToggleRow(title: "asdfghjkl 選字", detail: "候選字窗開啟時，可用 a～l 代替 1～9 選字", isOn: $vm.settings.homeRowSelectionKeys)
                 ToggleRow(title: "工程師詞庫", detail: "加入 k8s、kubectl、nginx 等技術詞彙", isOn: $vm.settings.enableDeveloperTerms, last: true)
             }
 
