@@ -200,7 +200,9 @@ public final class MixduoInputController: IMKInputController {
                 return dispatchAction(action, bundleId: bundleId, client: client)
             }
             if let action = engine.handleEnter() {
-                return dispatchAction(action, bundleId: bundleId, client: client)
+                let handled = dispatchAction(action, bundleId: bundleId, client: client)
+                if case .commitText(let text) = action.type, DualTrackEngine.enterAlsoSubmits(committed: text) { return false }
+                return handled
             }
             return false
 

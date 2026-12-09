@@ -743,6 +743,9 @@ public final class DualTrackEngine: @unchecked Sendable {
             return EngineAction(type: .commitText(prefixChinese + expanded))
         }
 
+        // Complete the whole letter run (claude), not just the keys after its split-off Chinese (蒿咪 + de).
+        if !splitOffKeys.isEmpty { _ = englishRunToCommit() }
+
         // 情境 C：接受英文第一順位預測補完（過濾排除詞庫，並進行本機詞頻自適應加權學習）
         let predictions = englishTrie.predict(prefix: rawInputBuffer, maxCount: 5)
             .filter { !habitLearner.excludedWords.contains($0.word) }
@@ -752,6 +755,12 @@ public final class DualTrackEngine: @unchecked Sendable {
         }
 
         return commitBufferAsEnglish(rawInputBuffer)
+    }
+
+    /// Enter that committed only ASCII (an English word, a command, a number) also goes to the app, as if typed
+    /// without an input method: `claude` + Enter runs in a terminal. Text with Chinese keeps Enter as commit-only.
+    public static func enterAlsoSubmits(committed text: String) -> Bool {
+        return !text.isEmpty && text.allSatisfy(\.isASCII)
     }
 
     /// Commits the composed Chinese prefix followed by `word` (auto-spaced) and clears the composition.
@@ -1277,6 +1286,10 @@ public final class DualTrackEngine: @unchecked Sendable {
 
         // 4. 空白鍵且注音為空 -> 送出目前已定稿文字加空格並記錄本機學習
         if char == " " {
+            // Keys that are no bopomofo (PDF, CPU: capitals never reach the syllable) go out as typed, not dropped.
+            if !committedChineseSegments.isEmpty, !rawInputBuffer.isEmpty {
+                return commitBufferAsEnglish(rawInputBuffer)
+            }
             if !committedChineseSegments.isEmpty {
                 let rawText = committedChineseSegments.joined()
                 habitLearner.recordCommittedText(rawText, isPureEnglishMode: false)

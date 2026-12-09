@@ -378,6 +378,13 @@ final class EnglishFallbackAndNumberTests: XCTestCase {
         XCTAssertEqual(run("ji3iphone "), "我 iPhone ")  // Chinese before the run is kept
         XCTAssertEqual(run("ji3ul4docker "), "我要 docker ")  // and is recomposed without the undone 虧喝
         XCTAssertEqual(run("ji3294iphone "), "我代 iPhone ")  // a syllable typed with digit keys is not undone with it
+        XCTAssertEqual(run("ul4283claude "), "要打 claude ")  // not 蒿咪 + dropped ㄎㄍ
+        let engine = DualTrackEngine()
+        for ch in "claude" { _ = engine.handleInput(char: ch) }
+        if case .commitText(let text)? = engine.handleTab()?.type { XCTAssertEqual(text, "claude ") } else { XCTFail("Tab committed nothing") }
+        XCTAssertTrue(DualTrackEngine.enterAlsoSubmits(committed: "claude"))
+        XCTAssertFalse(DualTrackEngine.enterAlsoSubmits(committed: "我 claude"))  // Chinese: Enter only commits
+        XCTAssertEqual(run("tjp6u/ jp6283 "), "純英文打")  // 283 after Chinese is 打, not digits
     }
 
     func testHandPickedHomophoneIsNotFlippedByLaterContext() {
