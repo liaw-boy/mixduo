@@ -301,6 +301,9 @@ least three times. Each source is used under the Open Government Data License, v
 - 資料來源：文化部、大陸委員會、國家發展委員會新聞稿（政府資料開放平臺 https://data.gov.tw/），依政府資料開放授權條款第1版。
 - 資料來源：立法院公報委員會紀錄（立法院議事暨公報資訊網 https://ppg.ly.gov.tw/），依政府資料開放授權條款第1版。
 
+Part of the pair counts also comes from half of the zh-TW sentences of Mozilla Common Voice
+(https://commonvoice.mozilla.org/), which are dedicated to the public domain under CC0 1.0.
+
 ## BopoMola mixed words and brand casings (CC0 1.0)
 
 `Sources/Engine/MixedWords.swift` (single-syllable rows of `data/lexicon/mixed-words.tsv`) and some entries
