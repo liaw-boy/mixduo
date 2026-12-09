@@ -165,7 +165,7 @@ public final class DualTrackEngine: @unchecked Sendable {
         selectionRange = nil
         selectingTargetIndex = nil
         isSymbolPaletteActive = false
-        followsChinese = false  // handleInput sets it again after a space commit
+        precedingChinese = ""  // handleInput sets it again after a space commit
     }
 
     // MARK: - Cursor & Candidate Selection Mechanics (融合小麥注音 / 新注音 / macOS 內建注音)
@@ -246,7 +246,7 @@ public final class DualTrackEngine: @unchecked Sendable {
         }
         // Unfinished keys: swallow ← so the app's caret does not move under an open composition.
         if !rawInputBuffer.isEmpty { return updateCurrentState() }
-        guard !committedChineseSegments.isEmpty else { return nil }
+        guard !committedChineseSegments.isEmpty else { precedingChinese = ""; return nil }  // app caret moves
 
         if isShiftPressed {
             guard cursorIndex > 0 else { return nil }
@@ -285,7 +285,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                 .contains { !habitLearner.excludedWords.contains($0.word) }
             return hasSuggestion ? handleTab() : updateCurrentState()
         }
-        guard rawInputBuffer.isEmpty && !committedChineseSegments.isEmpty else { return nil }
+        guard rawInputBuffer.isEmpty && !committedChineseSegments.isEmpty else { precedingChinese = ""; return nil }
 
         if isShiftPressed {
             guard cursorIndex < committedChineseSegments.count else { return nil }
@@ -540,7 +540,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                 || manuallySelectedIndices.contains(index)
                 || committedReadings[index].isEmpty
             guard isBoundary else { continue }
-            if index - runStart >= 2, recompose(range: runStart..<index) { changed = true }
+            if index - runStart >= 1, recompose(range: runStart..<index) { changed = true }
             runStart = index + 1
         }
 
@@ -648,10 +648,22 @@ public final class DualTrackEngine: @unchecked Sendable {
             }
             position += segment.readingCount
         }
+        // A lone character right after a number is its unit or measure word (2000 元, not 員; 40 頁, not 業),
+        // unless the user has picked words for that reading before.
+        if let first = segments.first, first.readingCount == 1, range.lowerBound > 0,
+           let number = committedChineseSegments[range.lowerBound - 1].last, number.isASCII, number.isNumber,
+           habitLearner.chinesePreferenceCounts[readings[0]]?.isEmpty ?? true,
+           !Self.unitsAfterNumber.contains(committedChineseSegments[range.lowerBound]),
+           let unit = compositionCandidates([readings[0]]).first(where: { Self.unitsAfterNumber.contains($0.word) })?.word {
+            committedChineseSegments[range.lowerBound] = unit
+            changed = true
+        }
         // Pick 的/得/地, 在/再 … from context; the composer only knows word frequencies.
         let current = Array(committedChineseSegments[range])
         if current.allSatisfy({ $0.count == 1 }) {
-            let refined = HomophoneRefiner.refine(chars: current, readings: readings)
+            let refined = HomophoneRefiner.refine(chars: current, readings: readings,
+                                                  leading: chineseContext(before: range.lowerBound),
+                                                  trailing: chineseContext(after: range.upperBound))
             for (offset, char) in refined.enumerated() where current[offset] != char {
                 committedChineseSegments[range.lowerBound + offset] = char
                 changed = true
@@ -667,6 +679,21 @@ public final class DualTrackEngine: @unchecked Sendable {
             changed = true
         }
         return changed
+    }
+
+    static let unitsAfterNumber: Set<String> = Set(
+        "元塊角頁題吋度張個次年月日號點分秒歲人台臺支本件條樓名位天週章集層碼倍折趴字行份篇首部間隻輛杯碗瓶包盒雙對套項種場班級期區站克斤磅尺米升".map(String.init))
+
+    /// Chinese characters before segment `index` (English segments skipped, then the earlier commit's), up to 8.
+    private func chineseContext(before index: Int) -> String {
+        let text = precedingChinese + committedChineseSegments[..<index].joined()
+        return String(text.unicodeScalars.filter { $0.properties.isIdeographic }.map(Character.init).suffix(8))
+    }
+
+    /// Chinese characters from segment `index` on, English segments skipped, up to 8.
+    private func chineseContext(after index: Int) -> String {
+        let text = committedChineseSegments[min(index, committedChineseSegments.count)...].joined()
+        return String(text.unicodeScalars.filter { $0.properties.isIdeographic }.map(Character.init).prefix(8))
     }
 
     /// Scored candidates for a reading sequence: user phrases first, then the lexicon; excluded words removed.
@@ -783,7 +810,7 @@ public final class DualTrackEngine: @unchecked Sendable {
     /// Ends the composition for a focus change or mode switch: commits like Enter, but never only confirms a
     /// candidate. Returns nil when nothing was composing, "" when only unfinished bopomofo was dropped.
     public func flushComposition() -> String? {
-        followsChinese = false
+        precedingChinese = ""
         guard !rawInputBuffer.isEmpty || !committedChineseSegments.isEmpty else { return nil }
         if mode == .candidateSelecting {
             mode = .bilingual
@@ -816,7 +843,7 @@ public final class DualTrackEngine: @unchecked Sendable {
     public func handleEnter() -> EngineAction? {
         // Enter always commits (as in Apple Zhuyin); a Shift+arrow selection is only a highlight here.
         selectionRange = nil
-        defer { followsChinese = false }
+        defer { precedingChinese = ""; sentenceEnded = true }
 
         // 若在選字模式按 Enter，則確認當前選字並回到組字狀態（符號表模式下直接插入高亮符號）
         if mode == .candidateSelecting {
@@ -875,9 +902,9 @@ public final class DualTrackEngine: @unchecked Sendable {
 
         let rawCombined: String
         if !committedChineseSegments.isEmpty {
-            rawCombined = committedChineseSegments.joined() + rawInputBuffer
+            rawCombined = committedChineseSegments.joined() + EnglishCasing.apply(rawInputBuffer)
         } else {
-            rawCombined = rawInputBuffer
+            rawCombined = EnglishCasing.apply(rawInputBuffer)
         }
 
         let textToCommit = autoSpaceAfterEnglish ? ChineseEnglishAutoSpacer.format(rawCombined) : rawCombined
@@ -916,6 +943,9 @@ public final class DualTrackEngine: @unchecked Sendable {
             mode = .bilingual
         }
         selectionRange = nil
+        if rawInputBuffer.isEmpty && committedChineseSegments.isEmpty {
+            precedingChinese = ""  // the app deletes what we committed: its context is gone
+        }
 
         if !rawInputBuffer.isEmpty {
             rawInputBuffer.removeLast()
@@ -971,18 +1001,32 @@ public final class DualTrackEngine: @unchecked Sendable {
         return updateCurrentState()
     }
 
-    /// The last space-triggered commit held Chinese, so a digit run spelling a tonal syllable next is Chinese
+    /// The last space-triggered commits held Chinese, so a digit run spelling a tonal syllable next is Chinese
     /// too (趕快 commit + 187 = 吧). Cleared by Enter and focus changes, which end that sentence.
-    public private(set) var followsChinese = false
+    public var followsChinese: Bool { !precedingChinese.isEmpty }
+    /// The last Chinese characters of that sentence (English dropped): context for 再/在 … after a commit (先 commit 再).
+    private(set) var precedingChinese = ""
+    /// Set by handleEnter, so a sentence auto-committed by 。 inside handleInput keeps the context cleared.
+    private var sentenceEnded = false
 
     public func handleInput(
         char: Character,
         isShiftPressed: Bool = false,
         isCtrlPressed: Bool = false
     ) -> EngineAction {
+        let before = precedingChinese  // processInput's reset() clears it
+        sentenceEnded = false
         let action = processInput(char: char, isShiftPressed: isShiftPressed, isCtrlPressed: isCtrlPressed)
-        if case .commitText(let text) = action.type, !text.isEmpty {
-            followsChinese = text.unicodeScalars.contains { $0.properties.isIdeographic }
+        if sentenceEnded { return action }
+        if case .passThrough = action.type {
+            precedingChinese = ""  // Backspace/arrows reached the app: what we committed may be gone
+        } else if case .commitText(let text) = action.type, !text.isEmpty {
+            let chinese = String(text.unicodeScalars.filter { $0.properties.isIdeographic }.map(Character.init))
+            if !chinese.isEmpty {
+                precedingChinese = String((before + chinese).suffix(8))
+            } else if text.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == " ") }) {
+                precedingChinese = before  // English words between (請開 pull request + 187) keep the context
+            }
         }
         return action
     }
@@ -1288,6 +1332,14 @@ public final class DualTrackEngine: @unchecked Sendable {
         if char == " " {
             // Keys that are no bopomofo (PDF, CPU: capitals never reach the syllable) go out as typed, not dropped.
             if !committedChineseSegments.isEmpty, !rawInputBuffer.isEmpty {
+                // Tone-key digits (第 + 3) form no syllable: the number joins the sentence rather than ending it.
+                if cursorIndex == committedChineseSegments.count,
+                   rawInputBuffer.range(of: "^[0-9]+([.,:/-][0-9]+)*$", options: .regularExpression) != nil {
+                    insertSegmentAtCursor(text: rawInputBuffer, reading: "", markManual: true)
+                    rawInputBuffer = ""
+                    currentSyllable = ""
+                    return buildCompositionAction()
+                }
                 return commitBufferAsEnglish(rawInputBuffer)
             }
             if !committedChineseSegments.isEmpty {
@@ -1303,6 +1355,23 @@ public final class DualTrackEngine: @unchecked Sendable {
                 return EngineAction(type: .commitText(text))
             }
             return EngineAction(type: .passThrough)
+        }
+
+        // A capital (no bopomofo key) settles a digit run the way the next syllable would: 183 + URL is 把 + URL,
+        // 25 + MB stays 25. Otherwise the capital joins the digit buffer and space keeps only the syllable.
+        if !isReplayingAsChinese, !isCtrlPressed, char.isASCII, char.isUppercase, !rawInputBuffer.isEmpty,
+           cursorIndex == committedChineseSegments.count,
+           rawInputBuffer.contains(where: \.isNumber), isPureNumberOrDatePattern(rawInputBuffer) {
+            // Even at the start: 183URL is 把 URL; the cost is that a capitalised 184CM there reads 爸CM.
+            if digitRunEndsInTonalSyllable() {
+                _ = replayAsChinese(keys: rawInputBuffer)
+            }
+            if !rawInputBuffer.isEmpty {  // also guarantees the recursion below sees an empty buffer
+                insertSegmentAtCursor(text: rawInputBuffer, reading: "", markManual: true)
+                rawInputBuffer = ""
+                currentSyllable = ""
+            }
+            return handleInput(char: char, isShiftPressed: isShiftPressed)
         }
 
         // 5. 一般英文字母或標點輸入

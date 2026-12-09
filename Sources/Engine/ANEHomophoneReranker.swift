@@ -77,7 +77,7 @@ public enum ContextualGrammarScorer {
             let zaiPreIndicators = ["正", "還", "都", "留", "住", "放", "坐", "站", "躺", "存", "所", "現", "實", "潛"]
 
             let zaiAgainSuffixes = ["回", "說", "見", "次", "三", "來", "去", "看", "想", "問", "買", "試", "決定", "考慮", "討論", "通知", "聯絡", "確認", "出發", "生", "造", "度", "添", "加上", "也"]
-            let zaiAgainPrefixes = ["清楚", "之後", "然後", "稍後", "改天", "明天", "下次", "以後", "先", "一", "請", "不"]
+            let zaiAgainPrefixes = ["清楚", "之後", "然後", "稍後", "改天", "明天", "下次", "以後", "先", "一", "請", "不", "晚點", "還要"]
 
             for kw in zaiLocationIndicators where suffix.hasPrefix(kw) || (kw.count >= 2 && suffix.contains(kw)) {
                 scores["在", default: 0] += 3.0
@@ -254,14 +254,15 @@ public enum HomophoneRefiner {
     /// `chars[i]` is the composed character for `readings[i]`; returns the sentence with confusable
     /// characters replaced by the best-scoring candidate for their reading. Characters stay unchanged
     /// when no rule fires (the winner needs a score of at least 2.0 and must beat the current character's).
-    public static func refine(chars: [String], readings: [String]) -> [String] {
+    /// `leading`/`trailing`: Chinese just outside `chars` (across English words or an earlier commit) as context.
+    public static func refine(chars: [String], readings: [String], leading: String = "", trailing: String = "") -> [String] {
         guard chars.count == readings.count else { return chars }
         var out = chars
         for i in out.indices {
             guard let group = ANEHomophoneReranker.confusionGroups[readings[i]],
                   group.allSatisfy({ $0.count == 1 }), ANEHomophoneReranker.mayReplace(out[i], reading: readings[i]) else { continue }
-            let prefix = String(out[..<i].joined().suffix(8))
-            let suffix = String(out[(i + 1)...].joined().prefix(8))
+            let prefix = String((leading + out[..<i].joined()).suffix(8))
+            let suffix = String((out[(i + 1)...].joined() + trailing).prefix(8))
             let scores = ContextualGrammarScorer.score(prefix: prefix, candidates: group, suffix: suffix)
             // 2.0: the scorer's weak default for 的 (1.0) is not evidence, and must not undo 覺得/記得.
             if let best = scores.max(by: { $0.value < $1.value }), best.value >= 2.0,

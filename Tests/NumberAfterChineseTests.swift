@@ -26,6 +26,22 @@ final class NumberAfterChineseTests: XCTestCase {
         XCTAssertEqual(run("docker 187"), "docker 187")      // nothing Chinese before
     }
 
+    func testSentenceEndingPunctuationEndsTheChineseContext() {
+        let engine = DualTrackEngine()
+        for ch in "ji3docker " { _ = engine.handleInput(char: ch) }
+        XCTAssertTrue(engine.followsChinese)
+        for ch in "ji3" { _ = engine.handleInput(char: ch) }
+        _ = engine.handleInput(char: ">", isShiftPressed: true)  // 。 auto-commits the sentence
+        XCTAssertFalse(engine.followsChinese)
+    }
+
+    func testBackspacePassedToTheAppEndsTheChineseContext() {
+        let engine = DualTrackEngine()
+        for ch in "ji3docker " { _ = engine.handleInput(char: ch) }
+        _ = engine.handleBackspace()
+        XCTAssertFalse(engine.followsChinese)
+    }
+
     func testSeparatedNumbersWithColon() {
         XCTAssertEqual(run("12:30 "), "12:30 ")
         XCTAssertEqual(run("su3u.31:1 2k7"), "你有 1:1 的")

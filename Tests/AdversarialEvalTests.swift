@@ -57,7 +57,7 @@ final class AdversarialEvalTests: XCTestCase {
             switch ch {
             case "⌫": collect(engine.handleBackspace())
             case "⏎": collect(engine.handleEnter())
-            default: collect(engine.handleInput(char: ch))
+            default: collect(engine.handleInput(char: ch, isShiftPressed: ch.isUppercase))  // capitals come with Shift
             }
         }
         collect(engine.handleEnter())

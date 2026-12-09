@@ -166,6 +166,10 @@ public final class EnglishTrie: @unchecked Sendable {
         for (w, f) in commonWords {
             insert(word: w, frequency: f)
         }
+        // Brand names with fixed casing are words too (openai, paypal), as prefixes for the split deferral as well.
+        for word in EnglishCasing.table.keys where !searchExact(word: word) && word.allSatisfy(\.isLetter) {
+            insert(word: word, frequency: 5000)
+        }
         wordList = EnglishWordList.shared
     }
 }
