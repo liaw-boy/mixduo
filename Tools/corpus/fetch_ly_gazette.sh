@@ -7,9 +7,12 @@ while read -r url; do
   name=$(basename "$url" .doc)
   [[ "$name" =~ ^[A-Za-z0-9_]+$ ]] || continue
   [ -s "txt/$name.txt" ] && continue
-  curl -sS -f -m 120 --proto =https -A "Mozilla/5.0 (corpus research)" -o "doc/$name.doc" -- "$url" && \
-    textutil -convert txt -output "txt/$name.txt" "doc/$name.doc" >/dev/null 2>&1
+  code=$(curl -sS -m 120 --max-filesize 60000000 --proto =https -A "Mozilla/5.0 (corpus research)" \
+    -o "doc/$name.doc" -w '%{http_code}' -- "$url")
+  # The server rate-limits (429) and then refuses connections: stop rather than keep knocking.
+  [ "$code" = 429 ] && { rm -f "doc/$name.doc"; echo "rate limited, stopping"; break; }
+  [ "$code" = 200 ] && textutil -convert txt -output "txt/$name.txt" "doc/$name.doc" >/dev/null 2>&1
   rm -f "doc/$name.doc"
-  sleep 1
+  sleep 5
 done < pick.txt
 echo "done: $(ls txt | wc -l) files"

@@ -135,8 +135,9 @@ public enum SentenceComposer {
     /// Bonus per log10 of lift for a word after a known previous word, and its cap. Small and bounded: every
     /// boundary can earn it, so a large bonus would favour splitting words into pairs (相關 → 即向關).
     /// Chosen on the Common Voice corpus eval: 0.5/1.0 fixed 341 clauses and broke 89; 1.0/1.0 broke 146.
+    /// With bigram v2, cap 1.5 fixed 41 more and broke 13 (scale 0.75 broke 89).
     static let bigramScale = 0.5
-    static let bigramCap = 1.0
+    static let bigramCap = 1.5
 
     /// - Parameter bigram: log10 lift of a word after the previous word, for a word spanning the given readings,
     ///   or nil when the pair is unknown or should not count. Without it the
