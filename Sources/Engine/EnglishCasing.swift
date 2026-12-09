@@ -15,6 +15,14 @@ public enum EnglishCasing {
         "LaTeX", "WeChat", "PChome", "SaaS", "NVIDIA", "TSMC", "UNIQLO", "MUJI",
     ].map { ($0.lowercased(), $0) })
 
+    /// Abbreviations written in capitals in Chinese text. Not in the dictionary (SCOWL lists lowercase words), so
+    /// they never change how keys are read; ↓ offers them as UI when ui was read as Chinese.
+    static let acronyms: Set<String> = [
+        "ai", "ui", "ux", "pm", "am", "qa", "hr", "pr", "id", "ip", "tv", "pc", "os", "vr", "ar", "mv", "ig", "fb",
+        "kpi", "seo", "cpu", "gpu", "ram", "ssd", "usb", "api", "sdk", "pdf", "ppt", "csv", "url", "ceo", "cto",
+        "cfo", "vip", "diy", "faq", "gps", "nba", "ptt", "app", "llm", "gpt", "aws", "ios", "rd", "bd", "sop",
+    ]
+
     public static func apply(_ word: String) -> String {
         guard word == word.lowercased() else { return word }
         return table[word] ?? word

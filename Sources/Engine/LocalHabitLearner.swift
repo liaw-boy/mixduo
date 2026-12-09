@@ -35,6 +35,7 @@ public final class LocalHabitLearner: @unchecked Sendable {
         var userBigrams: [String: [String: Int]]
         var englishUsageCounts: [String: Int]
         var contextPicks: [String: [String: ContextPick]]?  // optional: files saved before it existed still load
+        var englishOverChinese: [String: Int]?
     }
 
     public var rememberHabitualSentences: Bool = true
@@ -54,6 +55,10 @@ public final class LocalHabitLearner: @unchecked Sendable {
     public private(set) var chinesePreferenceCounts: [String: [String: Int]] = [:]
     public private(set) var userBigrams: [String: [String: Int]] = [:]
     public private(set) var englishUsageCounts: [String: Int] = [:]
+    /// Keys the user turned from Chinese back into English with ↓, and how often.
+    public private(set) var englishOverChinese: [String: Int] = [:]
+    /// Turned back this often, the keys are English from then on.
+    public static let englishOverChineseThreshold = 2
     /// "previous character<TAB>reading" → candidate picks (McBopomofo-style user override memory).
     public private(set) var contextPicks: [String: [String: ContextPick]] = [:]
     /// A context pick counts half after a week, so a one-off pick stops steering after a few weeks.
@@ -353,6 +358,16 @@ public final class LocalHabitLearner: @unchecked Sendable {
 
     public static let englishUsageBoostPerUse = 500
 
+    public func recordEnglishOverChinese(keys: String) {
+        let keys = keys.lowercased()
+        guard !keys.isEmpty else { return }
+        englishOverChinese[keys] = min(Self.maxSelectionCount, (englishOverChinese[keys] ?? 0) + 1)
+    }
+
+    public func prefersEnglish(keys: String) -> Bool {
+        (englishOverChinese[keys.lowercased()] ?? 0) >= Self.englishOverChineseThreshold
+    }
+
     public func recordEnglishUsage(word: String, into trie: EnglishTrie) {
         let word = word.lowercased()
         guard !word.isEmpty else { return }
@@ -377,7 +392,8 @@ public final class LocalHabitLearner: @unchecked Sendable {
             chinesePreferenceCounts: chinesePreferenceCounts,
             userBigrams: userBigrams,
             englishUsageCounts: englishUsageCounts,
-            contextPicks: contextPicks
+            contextPicks: contextPicks,
+            englishOverChinese: englishOverChinese
         )
 
         let encoder = JSONEncoder()
@@ -398,6 +414,7 @@ public final class LocalHabitLearner: @unchecked Sendable {
     /// Forgets English words' usage boosts (the words themselves stay in the dictionary).
     public func clearEnglishUsage() {
         englishUsageCounts.removeAll()
+        englishOverChinese.removeAll()
     }
 
     /// Replaces everything learned with `other`'s, e.g. for Studio's 試打, which learns into a copy
@@ -411,6 +428,7 @@ public final class LocalHabitLearner: @unchecked Sendable {
         userBigrams = other.userBigrams
         englishUsageCounts = other.englishUsageCounts
         contextPicks = other.contextPicks
+        englishOverChinese = other.englishOverChinese
     }
 
     public func load(from url: URL) throws {
@@ -424,6 +442,7 @@ public final class LocalHabitLearner: @unchecked Sendable {
         userBigrams = payload.userBigrams
         englishUsageCounts = payload.englishUsageCounts
         contextPicks = payload.contextPicks ?? [:]
+        englishOverChinese = payload.englishOverChinese ?? [:]
         pruneHabitualSentences()
     }
 

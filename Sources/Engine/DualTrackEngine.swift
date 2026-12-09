@@ -50,6 +50,13 @@ public final class DualTrackEngine: @unchecked Sendable {
     /// Keys of the current run (since the last tone key or commit) that an omitted-first-tone split already
     /// turned into `committedChineseSegments[runSegmentStart...]`; the whole run is `splitOffKeys + rawInputBuffer`.
     private var splitOffKeys = ""
+    /// Keys the user pressed for the last run (not replays), and the readings right after the last key:
+    /// ↓ offers the run's keys as English while nothing has been edited since (ui read as 唷 → ui).
+    private var lastRunKeys = ""
+    private var readingsAfterLastKey: [String] = []
+    private var inputDepth = 0
+    /// The English word ↓ added to the candidates, and the first segment it replaces.
+    private var englishAlternative: (word: String, start: Int)?
     private var runSegmentStart = 0
     public private(set) var currentSyllable: String = ""
     public private(set) var committedChineseSegments: [String] = []
@@ -163,6 +170,7 @@ public final class DualTrackEngine: @unchecked Sendable {
         manuallySelectedIndices.removeAll()
         ambiguousSlots.removeAll()
         activeCandidates.removeAll()
+        englishAlternative = nil
         selectedCandidateIndex = 0
         cursorIndex = 0
         selectionRange = nil
@@ -177,6 +185,7 @@ public final class DualTrackEngine: @unchecked Sendable {
     private func rebuildCandidatesForSegment(at targetIdx: Int) {
         guard targetIdx >= 0 && targetIdx < committedChineseSegments.count else { return }
         selectingTargetIndex = targetIdx
+        englishAlternative = nil
 
         guard targetIdx < committedReadings.count, !committedReadings[targetIdx].isEmpty else {
             let text = committedChineseSegments[targetIdx]
@@ -239,6 +248,31 @@ public final class DualTrackEngine: @unchecked Sendable {
             .map { self.committedChineseSegments[(targetIdx + 1 - $0)...targetIdx].joined() }
             .first { candidates.contains($0) }
         selectedCandidateIndex = candidates.firstIndex(of: shownWord ?? currentChar) ?? 0
+        if let alternative = englishRunAlternative(endingAt: targetIdx) {
+            let shown = activeCandidates[selectedCandidateIndex]
+            activeCandidates.removeAll { $0 == alternative.word }
+            selectedCandidateIndex = activeCandidates.firstIndex(of: shown) ?? 0
+            activeCandidates.insert(alternative.word, at: min(selectedCandidateIndex + 1, activeCandidates.count))
+            englishAlternative = alternative
+        }
+    }
+
+    /// The last run's keys as an English word when they were read as Chinese and nothing changed since:
+    /// letters only (a trailing space ended the syllable), at least two, ending at `targetIdx`.
+    private func englishRunAlternative(endingAt targetIdx: Int) -> (word: String, start: Int)? {
+        let start = runSegmentStart
+        let keys = lastRunKeys.hasSuffix(" ") ? String(lastRunKeys.dropLast()) : lastRunKeys
+        guard rawInputBuffer.isEmpty, keys.count >= 2, keys.allSatisfy({ $0.isASCII && $0.isLetter }),
+              committedReadings == readingsAfterLastKey, cursorIndex == committedChineseSegments.count,
+              targetIdx == committedChineseSegments.count - 1, start <= targetIdx,
+              committedReadings.count == committedChineseSegments.count,
+              !committedReadings[start...].contains(where: \.isEmpty),
+              // only words, so ordinary syllables (su = ㄋㄧ) keep their candidate numbers
+              englishTrie.searchExact(word: keys.lowercased()) || EnglishCasing.acronyms.contains(keys.lowercased())
+                || habitLearner.englishOverChinese[keys.lowercased()] != nil
+        else { return nil }
+        let isAcronym = keys == keys.lowercased() && EnglishCasing.acronyms.contains(keys)
+        return (isAcronym ? keys.uppercased() : EnglishCasing.apply(keys), start)
     }
 
     /// 傳統輸入法 ← 左方向鍵：
@@ -393,7 +427,20 @@ public final class DualTrackEngine: @unchecked Sendable {
         let chosen = activeCandidates[index]
         selectedCandidateIndex = index
 
-        if let targetIdx = selectingTargetIndex, targetIdx >= 0 && targetIdx < committedChineseSegments.count {
+        if let alternative = englishAlternative, chosen == alternative.word,
+           alternative.start < committedChineseSegments.count, committedReadings.count == committedChineseSegments.count {
+            // The run was English: replace its Chinese with the word, and remember the keys for next time.
+            habitLearner.recordEnglishOverChinese(keys: alternative.word.lowercased())
+            committedChineseSegments.removeSubrange(alternative.start...)
+            committedReadings.removeSubrange(alternative.start...)
+            manuallySelectedIndices = manuallySelectedIndices.filter { $0 < alternative.start }
+            ambiguousSlots.removeAll { $0.segmentIndex >= alternative.start }
+            cursorIndex = alternative.start
+            insertSegmentAtCursor(text: alternative.word, reading: "", markManual: true)
+            englishAlternative = nil
+            selectingTargetIndex = nil
+            readingsAfterLastKey = []
+        } else if let targetIdx = selectingTargetIndex, targetIdx >= 0 && targetIdx < committedChineseSegments.count {
             let reading = targetIdx < committedReadings.count ? committedReadings[targetIdx] : lastResolvedReading
             selectChineseCandidate(chosen, forReading: reading, atSegmentIndex: targetIdx)
         } else if selectingTargetIndex == nil && mode == .candidateSelecting {
@@ -1013,6 +1060,7 @@ public final class DualTrackEngine: @unchecked Sendable {
 
         if !rawInputBuffer.isEmpty {
             rawInputBuffer.removeLast()
+            if !lastRunKeys.isEmpty { lastRunKeys.removeLast() }
             var rebuilt = ""
             for ch in rawInputBuffer {
                 if let sym = BopomofoParser.bopomofoSymbol(for: ch), sym.type != .tone {
@@ -1082,6 +1130,17 @@ public final class DualTrackEngine: @unchecked Sendable {
     ) -> EngineAction {
         let before = precedingChinese  // processInput's reset() clears it
         sentenceEnded = false
+        // A space that only opens the candidates (spaceOpensCandidates) is not a key of a new run.
+        let opensCandidates = spaceOpensCandidates && char == " " && rawInputBuffer.isEmpty && !committedChineseSegments.isEmpty
+        if inputDepth == 0 && !opensCandidates {
+            if rawInputBuffer.isEmpty { lastRunKeys = "" }
+            lastRunKeys.append(char)
+        }
+        inputDepth += 1
+        defer {
+            inputDepth -= 1
+            if inputDepth == 0 { readingsAfterLastKey = committedReadings }
+        }
         let action = processInput(char: char, isShiftPressed: isShiftPressed, isCtrlPressed: isCtrlPressed)
         if sentenceEnded { return action }
         if case .passThrough = action.type {
@@ -1146,6 +1205,7 @@ public final class DualTrackEngine: @unchecked Sendable {
         // 1.3 反引號 ` 呼叫多頁中文標點與特殊符號表（對齊小麥注音 / 新注音）
         if char == "`" && !isShiftPressed && rawInputBuffer.isEmpty {
             activeCandidates = PunctuationAndSymbolTable.symbolPaletteCandidates
+            englishAlternative = nil
             selectedCandidateIndex = 0
             selectingTargetIndex = nil
             isSymbolPaletteActive = true
@@ -1349,10 +1409,14 @@ public final class DualTrackEngine: @unchecked Sendable {
                 // outside the dictionary (iphone, docker), so undo its split-off characters and commit the keys.
                 // Also a compound of dictionary words (capslock = caps + lock), which no dictionary lists whole,
                 // and a run where new initials replaced 2+ keys (kubectl would leave only 超).
+                // Also keys the user turned back into English with ↓ often enough (ui, pm).
                 if char == " " && (!mergedCandidates.contains(where: { !Self.isBopomofoText($0) }) || isEnglishCompound(splitOffKeys + rawInputBuffer)
-                                   || discardedRunKeyCount() >= 2),
+                                   || discardedRunKeyCount() >= 2 || habitLearner.prefersEnglish(keys: splitOffKeys + rawInputBuffer)),
                    let english = englishRunToCommit() {
-                    let committed = commitBufferAsEnglish(english)
+                    // ↓ turned it into UI: keep the capitals the user picked.
+                    let learnedAcronym = habitLearner.prefersEnglish(keys: english) && english == english.lowercased()
+                        && EnglishCasing.acronyms.contains(english)
+                    let committed = commitBufferAsEnglish(learnedAcronym ? english.uppercased() : english)
                     guard case .commitText(let text) = committed.type, !autoSpaceAfterEnglish else { return committed }
                     return EngineAction(type: .commitText(text + " "))
                 }
@@ -1420,6 +1484,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                     }
 
                     activeCandidates = finalCandidates
+                    englishAlternative = nil
                     selectedCandidateIndex = 0
                     selectingTargetIndex = cursorIndex - 1  // segIndex is stale if mergeEarlyToneFinal merged
 

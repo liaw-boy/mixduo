@@ -311,4 +311,56 @@ final class TraditionalIMEMechanicsTests: XCTestCase {
         XCTAssertEqual(zhuyin.committedChineseSegments.count, 3)
         XCTAssertEqual(zhuyin.mode, .bilingual)
     }
+
+    func testDownArrowOffersTheKeysAsEnglishWhenTheyWereReadAsChinese() throws {
+        let engine = DualTrackEngine()
+        engine.habitLearner.clearEnglishUsage()
+        for ch in "ji3ul4ui " { _ = engine.handleInput(char: ch) }
+        XCTAssertEqual(engine.committedChineseSegments.joined(), "我要唷")
+        _ = engine.handleDownArrow()
+        let english = try XCTUnwrap(engine.activeCandidates.firstIndex(of: "UI"))
+        XCTAssertEqual(english, engine.selectedCandidateIndex + 1, "right after the shown character; Enter keeps 唷")
+        _ = engine.selectCandidateByIndex(english)
+        XCTAssertEqual(engine.committedChineseSegments, ["我", "要", "UI"])
+        guard case .commitText(let text)? = engine.handleEnter()?.type else { return XCTFail() }
+        XCTAssertEqual(text, "我要 UI")
+
+        // Turned back twice, the keys are English from then on.
+        for ch in "ui " { _ = engine.handleInput(char: ch) }
+        _ = engine.handleDownArrow()
+        _ = engine.selectCandidateByIndex(try XCTUnwrap(engine.activeCandidates.firstIndex(of: "UI")))
+        _ = engine.handleEnter()
+        var sent = ""
+        for ch in "ji3ul4ui " { if case .commitText(let t) = engine.handleInput(char: ch).type { sent += t } }
+        XCTAssertEqual(sent.trimmingCharacters(in: .whitespaces), "我要 UI")
+    }
+
+    func testDownArrowOffersNoEnglishForOrdinarySyllablesOrAfterAnEdit() {
+        let engine = DualTrackEngine()
+        for ch in "su " { _ = engine.handleInput(char: ch) }      // not a word
+        _ = engine.handleDownArrow()
+        XCTAssertFalse(engine.activeCandidates.contains("su"))
+        _ = engine.handleEscape()
+        for ch in "ji3ul4ui " { _ = engine.handleInput(char: ch) }
+        _ = engine.handleBackspace()                                // the run is no longer what was typed
+        for ch in "ui " { _ = engine.handleInput(char: ch) }
+        _ = engine.handleLeftArrow()
+        _ = engine.handleDownArrow()                                // not on the last character
+        XCTAssertFalse(engine.activeCandidates.contains("UI"))
+    }
+
+    func testEnglishAlternativeSurvivesADeletedKeyAndSpaceOpeningCandidates() {
+        let engine = DualTrackEngine()
+        for ch in "uik" { _ = engine.handleInput(char: ch) }
+        _ = engine.handleBackspace()                       // uik → ui, then space
+        _ = engine.handleInput(char: " ")
+        _ = engine.handleDownArrow()
+        XCTAssertTrue(engine.activeCandidates.contains("UI"))
+
+        let spaceSelect = DualTrackEngine()
+        spaceSelect.spaceOpensCandidates = true
+        for ch in "ui  " { _ = spaceSelect.handleInput(char: ch) }  // the second space opens the candidates
+        XCTAssertEqual(spaceSelect.mode, .candidateSelecting)
+        XCTAssertTrue(spaceSelect.activeCandidates.contains("UI"))
+    }
 }
