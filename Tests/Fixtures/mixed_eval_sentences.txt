@@ -1,0 +1,303 @@
+# Fictional mixed Chinese-English sentences, written as the expected output. category<TAB>sentence
+# Tools/make_mixed_eval.py turns them into Tests/Fixtures/mixed_eval.tsv (readings for the Chinese, English
+# typed as is, brand names typed in lowercase). Review the readings it writes before committing.
+程式術語	我用 python 寫程式
+程式術語	這個 function 要改名
+程式術語	先 commit 再推上去
+程式術語	記得 push 到遠端
+程式術語	這支 API 回傳太慢
+程式術語	幫我 review 一下
+程式術語	測試全部 pass 了
+程式術語	這個 bug 很難重現
+程式術語	明天要 deploy 新版
+程式術語	先開一個 branch 再改
+程式術語	這裡要加 log 才看得到
+程式術語	伺服器又 crash 了
+程式術語	把 cache 清掉再試
+程式術語	資料庫要加 index
+程式術語	這段 code 太亂了
+程式術語	請把 config 改回來
+程式術語	我在跑 build 等一下
+程式術語	這個 class 太大了
+程式術語	用 regex 比對字串
+程式術語	把 token 放在環境變數
+程式術語	先寫 test 再寫功能
+程式術語	這個 package 已經過時
+程式術語	升級 node 之後就好了
+程式術語	用 docker 包起來
+程式術語	這個 repo 是公開的
+程式術語	幫我開一個 issue
+程式術語	這次 release 延後一週
+程式術語	把 timeout 調長一點
+程式術語	這個 query 跑很久
+程式術語	要先 login 才能用
+程式術語	前端用 react 寫的
+程式術語	後端改用 rust 重寫
+程式術語	這個 script 每天跑一次
+程式術語	記得更新 readme 文件
+程式術語	我把 server 重開了
+程式術語	這個 loop 會跑不完
+程式術語	請加上 type 檢查
+程式術語	這裡的 variable 沒用到
+程式術語	要不要 rebase 一下
+程式術語	把 port 改成別的
+程式術語	這個 error 看不懂
+程式術語	我寫了一個 plugin
+程式術語	畫面 render 太慢
+程式術語	這個 bug 修好了嗎
+程式術語	要不要加 cache 層
+程式術語	跑 lint 有警告
+程式術語	把 debug 模式關掉
+程式術語	新的 framework 好用嗎
+程式術語	這份 json 格式錯了
+程式術語	下載 csv 檔案
+程式術語	請把 commit 訊息寫清楚
+程式術語	這個 merge 有衝突
+程式術語	用 git 管理版本
+程式術語	這台 linux 主機很舊
+程式術語	把 terminal 字體調大
+程式術語	這個 bug 只在晚上出現
+程式術語	我先 clone 下來看看
+程式術語	整個 pipeline 都卡住了
+程式術語	用 vim 改設定檔
+程式術語	這個 bug 是我寫的
+品牌產品	記得帶 iPhone 跟充電線
+品牌產品	我用 iPad 看書
+品牌產品	把檔案放到 iCloud 上
+品牌產品	用 AirDrop 傳照片給你
+品牌產品	新的 MacBook 很輕
+品牌產品	我的 AirPods 不見了
+品牌產品	晚上用 FaceTime 聊天
+品牌產品	在 YouTube 上看教學
+品牌產品	問 ChatGPT 比較快
+品牌產品	用 PowerPoint 做簡報
+品牌產品	檔案在 OneDrive 裡面
+品牌產品	更新 macOS 之後變慢
+品牌產品	把專案放上 GitHub 了
+品牌產品	用 WhatsApp 傳訊息
+品牌產品	他在 LinkedIn 找工作
+品牌產品	用 PayPal 付款
+品牌產品	網站是用 WordPress 架的
+品牌產品	我在學 JavaScript 語法
+品牌產品	改用 TypeScript 比較安全
+品牌產品	車上可以用 CarPlay 導航
+品牌產品	這支 iPhone 是新買的
+品牌產品	用 google 查一下
+品牌產品	開 zoom 會議
+品牌產品	傳 line 給你
+品牌產品	用 slack 討論
+品牌產品	我在 notion 上做筆記
+品牌產品	把設計稿放 figma 上
+品牌產品	用 excel 算帳
+品牌產品	這份 word 檔案打不開
+品牌產品	用 chrome 開網頁
+品牌產品	我的 android 手機沒電了
+品牌產品	用 spotify 聽音樂
+品牌產品	在 netflix 看影集
+品牌產品	用 uber 叫車
+品牌產品	在 amazon 買東西
+品牌產品	我用 gmail 寄給你
+品牌產品	在 instagram 發照片
+品牌產品	我很少用 facebook 了
+品牌產品	用 telegram 聯絡
+品牌產品	在 discord 開語音
+品牌產品	用 canva 做海報
+品牌產品	我的 switch 壞了
+品牌產品	新的 PlayStation 很貴
+品牌產品	用 TikTok 拍影片
+品牌產品	用 iMessage 傳給她
+品牌產品	我把照片備份到 iCloud
+品牌產品	用 safari 打不開
+品牌產品	他在 twitch 直播
+品牌產品	用 OpenAI 的工具
+品牌產品	我習慣用 firefox 上網
+縮寫大寫	明天交 PDF 檔
+縮寫大寫	這台 PC 很舊了
+縮寫大寫	我的 CPU 溫度很高
+縮寫大寫	需要更大的 RAM 才夠
+縮寫大寫	請用 USB 隨身碟
+縮寫大寫	網路的 IP 位址改了
+縮寫大寫	要先開 VPN 才能連
+縮寫大寫	把 URL 貼給我
+縮寫大寫	這是 AI 產生的
+縮寫大寫	他是新來的 CEO
+縮寫大寫	明天跟 PM 開會
+縮寫大寫	請把 UI 改清楚一點
+縮寫大寫	這個 APP 很好用
+縮寫大寫	用 SQL 查資料
+縮寫大寫	檔案要轉成 PNG 格式
+縮寫大寫	手機支援 NFC 付款
+縮寫大寫	開啟 GPS 定位
+縮寫大寫	用 SSH 連到主機
+縮寫大寫	這個 HTML 寫錯了
+縮寫大寫	改一下 CSS 顏色
+縮寫大寫	我收到你的 email 了
+縮寫大寫	請回覆 OK 就好
+縮寫大寫	明天記得帶 ID 卡
+縮寫大寫	這週要交 KPI 報告
+縮寫大寫	網站支援 HTTPS 了
+縮寫大寫	用 QR 碼掃描
+縮寫大寫	電視支援 HDR 畫質
+縮寫大寫	這台 SSD 讀取很快
+縮寫大寫	我在等 DM 回覆
+縮寫大寫	公司買了新的 NAS
+縮寫大寫	把 FAQ 頁面更新
+縮寫大寫	明天有 QA 測試
+縮寫大寫	請寄 PDF 給客戶
+縮寫大寫	這是 MVP 版本
+縮寫大寫	我們用 OKR 管理目標
+縮寫大寫	請填寫 PDF 表單
+縮寫大寫	這個 SDK 文件很少
+縮寫大寫	網址要用 DNS 設定
+縮寫大寫	我把 WiFi 密碼改了
+縮寫大寫	開 HR 會議
+句首英文	python 很好學
+句首英文	docker 跑起來了
+句首英文	email 已經寄出去了
+句首英文	meeting 改到明天
+句首英文	deadline 是下週五
+句首英文	bug 還沒修好
+句首英文	iPhone 沒電了
+句首英文	YouTube 上有教學
+句首英文	ChatGPT 回答得很好
+句首英文	GitHub 今天很慢
+句首英文	server 掛掉了
+句首英文	google 一下就知道
+句首英文	zoom 連結在這裡
+句首英文	figma 檔案更新了
+句首英文	slack 上有人找你
+句首英文	notion 頁面整理好了
+句首英文	excel 公式錯了
+句首英文	chrome 又當掉了
+句首英文	wifi 訊號很弱
+句首英文	project 下週結案
+句首英文	demo 很成功
+句首英文	report 寫完了嗎
+句首英文	release 時間確定了
+句首英文	design 還要再改
+句首英文	feedback 都很正面
+句首英文	update 完要重開機
+句首英文	backup 每天自動跑
+句首英文	password 要定期換
+句首英文	schedule 排好了
+句首英文	budget 不太夠
+句尾英文	我明天要開 meeting
+句尾英文	要不要 merge
+句尾英文	晚點再 call
+句尾英文	這個功能先 skip
+句尾英文	我們下午 sync
+句尾英文	請幫我 check
+句尾英文	檔案已經 upload
+句尾英文	先這樣 bye
+句尾英文	這個想法很 cool
+句尾英文	今天好 busy
+句尾英文	這樣比較 safe
+句尾英文	明天再 follow
+句尾英文	我晚點 reply
+句尾英文	程式碼要 refactor
+句尾英文	這個問題要 debug
+句尾英文	大家一起 brainstorm
+句尾英文	這份文件要 update
+句尾英文	剛剛才 deploy
+句尾英文	我們要 focus
+句尾英文	你先 login
+句尾英文	要記得 save
+句尾英文	請先 restart
+句尾英文	這個先 hold
+句尾英文	我已經 confirm
+句尾英文	我們再 discuss
+句尾英文	文件記得 share
+句尾英文	手機要 reset
+句尾英文	明天記得 backup
+句尾英文	這個版本很 stable
+句尾英文	他做事很 nice
+多個英文詞	我發了 pull request 給你
+多個英文詞	這是 open source 專案
+多個英文詞	明天有 code review 會議
+多個英文詞	要做 unit test 才行
+多個英文詞	我在學 machine learning 技術
+多個英文詞	他是 full stack 工程師
+多個英文詞	用 dark mode 比較不傷眼
+多個英文詞	這是 best practice 寫法
+多個英文詞	我們用 agile 開發
+多個英文詞	請看 user story 內容
+多個英文詞	先寫 design doc 再開工
+多個英文詞	這個 side project 很有趣
+多個英文詞	我們在做 user research 訪談
+多個英文詞	這是 breaking change 要注意
+多個英文詞	用 hot key 比較快
+多個英文詞	要開 two factor 驗證
+多個英文詞	這是 dead code 可以刪
+多個英文詞	請開 pull request 吧
+多個英文詞	下週有 tech talk 分享
+多個英文詞	這個 edge case 沒處理
+多個英文詞	他在做 data science 研究
+多個英文詞	要先做 load test 才知道
+多個英文詞	請更新 release note 內容
+多個英文詞	這是 legacy code 很難改
+多個英文詞	我在寫 cover letter 給公司
+多個英文詞	用 google sheet 整理
+多個英文詞	要做 A B test 比較
+多個英文詞	這是 work in progress 版本
+多個英文詞	我們在 happy hour 聊天
+多個英文詞	請準備 elevator pitch 內容
+數字單位	我買了 3 個
+數字單位	價格是 3.5 萬
+數字單位	這台要 2000 元
+數字單位	檔案有 25 MB
+數字單位	硬碟只剩 10 GB
+數字單位	會議在 12:30 開始
+數字單位	跑了 5 公里
+數字單位	溫度是 28 度
+數字單位	等了 15 分鐘
+數字單位	我在 2026 年畢業
+數字單位	有 80 人報名
+數字單位	第 3 章還沒讀
+數字單位	這是第 2 版
+數字單位	電池剩 20 趴
+數字單位	網速有 500 Mbps
+數字單位	螢幕是 27 吋
+數字單位	要 3 天才到
+數字單位	一共 1,200 元
+數字單位	比數是 1:1 平手
+數字單位	打 9 折
+數字單位	每月 300 元
+數字單位	下午 3 點開會
+數字單位	大概 40 頁
+數字單位	重 2.5 公斤
+數字單位	跑 100 公尺
+數字單位	開了 7 小時
+數字單位	訂 4 張票
+數字單位	一共 12 題
+數字單位	身高 170 公分
+數字單位	下載了 3 次
+英文像注音	我 ok 了
+英文像注音	好 no 問題
+英文像注音	你要 go 嗎
+英文像注音	叫 me 就好
+英文像注音	就 so 簡單
+英文像注音	我們 we 一起
+英文像注音	說聲 hi 吧
+英文像注音	請 do 這件事
+英文像注音	用這個 app 就好
+英文像注音	這個 ui 太醜
+英文像注音	新的 ai 工具
+英文像注音	他是 ta 助教
+英文像注音	傳 pm 給我
+英文像注音	用 vs 比較
+英文像注音	這是 diy 作品
+英文像注音	我的 id 是這個
+英文像注音	用 ig 聯絡
+英文像注音	我在 fb 看到
+英文像注音	給我 cd 片
+英文像注音	這是 tv 節目
+英文像注音	晚點 cc 給你
+英文像注音	他說 yes 了
+英文像注音	這次 win 了
+英文像注音	大家 vote 一下
+英文像注音	這個 icon 太小
+英文像注音	用 mac 剪片
+英文像注音	新的 web 版本
+英文像注音	傳 sms 給我
+英文像注音	我的 bio 改了
+英文像注音	這是 ux 問題
