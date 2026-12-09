@@ -40,6 +40,13 @@ public final class LexiconStore: @unchecked Sendable {
         return try? LexiconStore(url: url)
     }()
 
+    /// Word bigrams (`previous<TAB>word<TAB>log10 lift`, sorted by previous word, built by
+    /// Tools/build_bigram.py); nil when not shipped, and composition then uses word frequencies alone.
+    public static let bigrams: LexiconStore? = {
+        guard let url = bundledResourceURL(name: "bigram", ext: "tsv") else { return nil }
+        return try? LexiconStore(url: url)
+    }()
+
     /// Finds a file shipped in the engine's resources (app bundle or SwiftPM resource bundle).
     public static func bundledResourceURL(name: String, ext: String) -> URL? {
         if let url = Bundle.main.url(forResource: name, withExtension: ext) {
@@ -125,39 +132,62 @@ public enum SentenceComposer {
     /// Words only in the legacy built-in tables: typeable, but below anything with real frequency data.
     public static let builtinOnlyScore = -9.0
 
+    /// Bonus per log10 of lift for a word after a known previous word, and its cap. Small and bounded: every
+    /// boundary can earn it, so a large bonus would favour splitting words into pairs (相關 → 即向關).
+    /// Chosen on the Common Voice corpus eval: 0.5/1.0 fixed 341 clauses and broke 89; 1.0/1.0 broke 146.
+    static let bigramScale = 0.5
+    static let bigramCap = 1.0
+
+    /// - Parameter bigram: log10 lift of a word after the previous word, for a word spanning the given readings,
+    ///   or nil when the pair is unknown or should not count. Without it the
+    ///   search keeps one path per position and the top word per span (plain unigram Viterbi). With it,
+    ///   several paths per position survive so the previous word can steer the next pick; a known pair
+    ///   only ever adds to a word's score, so unknown pairs score exactly as before.
     public static func compose(
         readings: [String],
         maxPhraseLength: Int = 6,
+        bigram: ((_ previous: String, _ word: String, _ readings: String) -> Double?)? = nil,
         lookup: (String) -> [LexiconStore.Entry]
     ) -> [Segment] {
         let n = readings.count
         guard n > 0 else { return [] }
-        var best = [Double](repeating: -.infinity, count: n + 1)
-        var back = [(start: Int, segment: Segment)?](repeating: nil, count: n + 1)
-        best[0] = 0
+        struct Path { let score: Double; let segment: Segment?; let previous: Int?; let end: Int }
+        let beam = bigram == nil ? 1 : 6, candidatesPerSpan = bigram == nil ? 1 : 4
+        var paths: [Path] = [Path(score: 0, segment: nil, previous: nil, end: 0)]
+        var frontier: [[Int]] = Array(repeating: [], count: n + 1)  // best path indices ending at each position
+        frontier[0] = [0]
         for end in 1...n {
-            for start in max(0, end - maxPhraseLength)..<end where best[start] > -.infinity {
+            var found: [Path] = []
+            for start in max(0, end - maxPhraseLength)..<end {
+                guard !frontier[start].isEmpty else { continue }
                 let key = readings[start..<end].joined(separator: " ")
-                if let top = lookup(key).first {
-                    let score = best[start] + top.score
-                    if score > best[end] {
-                        best[end] = score
-                        back[end] = (start, Segment(word: top.word, readingCount: end - start))
-                    }
-                } else if end - start == 1 {
-                    let score = best[start] + unknownScore
-                    if score > best[end] {
-                        best[end] = score
-                        back[end] = (start, Segment(word: readings[start], readingCount: 1))
+                var options = lookup(key).prefix(candidatesPerSpan).map { ($0.word, $0.score) }
+                if options.isEmpty && end - start == 1 { options = [(readings[start], unknownScore)] }
+                for pathIndex in frontier[start] {
+                    let path = paths[pathIndex]
+                    for (word, score) in options {
+                        var total = score
+                        if let bigram, let previousWord = path.segment?.word, let lift = bigram(previousWord, word, key) {
+                            total += min(bigramCap, bigramScale * max(0, lift))
+                        }
+                        found.append(Path(score: path.score + total, segment: Segment(word: word, readingCount: end - start),
+                                          previous: pathIndex, end: end))
                     }
                 }
             }
+            // Keep the best path per last word, then the best few of those.
+            var seenWords = Set<String>()
+            for path in found.sorted(by: { $0.score > $1.score }) where seenWords.insert(path.segment!.word).inserted {
+                paths.append(path)
+                frontier[end].append(paths.count - 1)
+                if frontier[end].count == beam { break }
+            }
         }
         var segments: [Segment] = []
-        var position = n
-        while position > 0, let step = back[position] {
-            segments.append(step.segment)
-            position = step.start
+        var cursor = frontier[n].first
+        while let index = cursor, let segment = paths[index].segment {
+            segments.append(segment)
+            cursor = paths[index].previous
         }
         return segments.reversed()
     }

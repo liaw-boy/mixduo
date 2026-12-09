@@ -106,3 +106,50 @@ final class SentenceCompositionTests: XCTestCase {
         return kr == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : 0
     }
 }
+
+final class BigramCompositionTests: XCTestCase {
+    private let table: [String: [LexiconStore.Entry]] = [
+        "ㄨㄛˇ": [.init(word: "我", score: -2.0)],
+        "ㄉㄜ˙": [.init(word: "的", score: -1.5)],
+        "ㄑㄧㄢˊ": [.init(word: "前", score: -3.0), .init(word: "錢", score: -3.7)],
+    ]
+    private func compose(_ bigram: ((String, String, String) -> Double?)?) -> String {
+        SentenceComposer.compose(readings: ["ㄨㄛˇ", "ㄉㄜ˙", "ㄑㄧㄢˊ"], bigram: bigram) { self.table[$0] ?? [] }
+            .map(\.word).joined()
+    }
+
+    func testBigramSteersThePickAndUnknownPairsChangeNothing() {
+        XCTAssertEqual(compose(nil), "我的前")
+        XCTAssertEqual(compose { p, w, _ in p == "的" && w == "錢" ? 2.0 : nil }, "我的錢")  // lift 100x: bonus capped at 1.0
+        XCTAssertEqual(compose { _, _, _ in nil }, "我的前")
+        XCTAssertEqual(compose { p, w, _ in p == "前" && w == "的" ? -1.0 : nil }, "我的前")  // a below-average pair never lowers a score
+    }
+}
+
+/// The engine with a stand-in bigram file: corpus context steers composition, but never past the user's own picks.
+final class EngineBigramTests: XCTestCase {
+    private var url: URL!
+
+    override func setUpWithError() throws {
+        url = FileManager.default.temporaryDirectory.appendingPathComponent("bigram-\(UUID().uuidString).tsv")
+        try "我的\t錢\t2.000\n的\t錢\t2.000\n".write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: url) }
+
+    private func type(_ keys: String, learner: LocalHabitLearner = LocalHabitLearner(), bigrams: Bool) throws -> String {
+        let engine = DualTrackEngine(habitLearner: learner)
+        engine.bigramStore = bigrams ? try LexiconStore(url: url) : nil
+        for ch in keys { _ = engine.handleInput(char: ch) }
+        return engine.committedChineseSegments.joined()
+    }
+
+    func testBigramPicksTheWordThatFollowsAndLearnedPicksStillWin() throws {
+        XCTAssertEqual(try type("ji32k7fu06", bigrams: false), "我的前")
+        XCTAssertEqual(try type("ji32k7fu06", bigrams: true), "我的錢")
+
+        let learner = LocalHabitLearner()
+        for _ in 0..<3 { learner.recordChineseSelection(reading: "ㄑㄧㄢˊ", candidate: "前") }
+        XCTAssertEqual(try type("ji32k7fu06", learner: learner, bigrams: true), "我的前")
+    }
+}

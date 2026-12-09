@@ -76,6 +76,8 @@ public final class DualTrackEngine: @unchecked Sendable {
     public let lifecycleManager: ANERerankerLifecycleManager
     public let customPhraseManager: CustomPhraseManager
     public let habitLearner: LocalHabitLearner
+    /// Word-pair statistics for composition; the bundled file by default, replaceable in tests.
+    public var bigramStore: LexiconStore? = LexiconStore.bigrams
 
     // 配置開關
     public var autoSpaceAfterEnglish: Bool = true
@@ -609,7 +611,21 @@ public final class DualTrackEngine: @unchecked Sendable {
     /// Re-picks the characters in `range` with SentenceComposer; returns whether anything changed.
     private func recompose(range: Range<Int>) -> Bool {
         let readings = Array(committedReadings[range])
-        let segments = SentenceComposer.compose(readings: readings) { key in
+        var bigram: ((String, String, String) -> Double?)?
+        if let store = bigramStore {
+            var followers: [String: [String: Double]] = [:]  // per-call memo: each previous word is looked up once
+            let learned = habitLearner.chinesePreferenceCounts
+            bigram = { previous, word, spanReadings in
+                // Readings the user has picked words for keep those picks ahead: corpus context never outvotes them.
+                guard learned[spanReadings]?.isEmpty ?? true else { return nil }
+                if followers[previous] == nil {
+                    followers[previous] = Dictionary(store.lookup(previous).map { ($0.word, $0.score) },
+                                                     uniquingKeysWith: { first, _ in first })
+                }
+                return followers[previous]?[word]
+            }
+        }
+        let segments = SentenceComposer.compose(readings: readings, bigram: bigram) { key in
             compositionCandidates(key.components(separatedBy: " "))
         }
         var keys: [String] = []

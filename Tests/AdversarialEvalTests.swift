@@ -42,8 +42,9 @@ final class AdversarialEvalTests: XCTestCase {
         return out
     }
 
-    static func run(_ keys: String) -> String {
+    static func run(_ keys: String, bigrams: Bool = true) -> String {
         let engine = DualTrackEngine()
+        if !bigrams { engine.bigramStore = nil }
         var out = ""
         let collect = { (action: EngineAction?) in
             if let action, case .commitText(let text) = action.type { out += text }

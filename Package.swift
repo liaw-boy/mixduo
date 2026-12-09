@@ -16,7 +16,7 @@ let package = Package(
         .target(
             name: "MixduoEngine",
             path: "Sources/Engine",
-            resources: [.copy("Resources/lexicon.tsv"), .copy("Resources/english.tsv")]
+            resources: [.copy("Resources/lexicon.tsv"), .copy("Resources/english.tsv"), .copy("Resources/bigram.tsv")]
         ),
         .target(
             name: "MixduoIMK",
