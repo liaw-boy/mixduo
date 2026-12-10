@@ -363,4 +363,22 @@ final class TraditionalIMEMechanicsTests: XCTestCase {
         XCTAssertEqual(spaceSelect.mode, .candidateSelecting)
         XCTAssertTrue(spaceSelect.activeCandidates.contains("UI"))
     }
+
+    /// Keys typed but not finished must never vanish on ↓ (the app used to get ↓ and drop them).
+    func testDownArrowAndEnterKeepUnfinishedKeys() {
+        func keys(_ typed: String, then finish: (DualTrackEngine) -> String?) -> String {
+            let engine = DualTrackEngine()
+            var sent = ""
+            for ch in typed { if case .commitText(let t) = engine.handleInput(char: ch).type { sent += t } }
+            return sent + (finish(engine) ?? "") + "|" + engine.committedChineseSegments.joined() + engine.rawInputBuffer
+        }
+        let enter: (DualTrackEngine) -> String? = { if case .commitText(let t)? = $0.handleEnter()?.type { return t }; return nil }
+        let down: (DualTrackEngine) -> String? = { _ = $0.handleDownArrow(); return nil }
+        XCTAssertEqual(keys("ji3ul48w", then: enter), "我要他|")          // ㄚㄊ typed final first = ㄊㄚ
+        XCTAssertEqual(keys("ji3ul4ui", then: down), "|我要唷")           // settled, its candidates open (UI among them)
+        XCTAssertEqual(keys("ji3ul48w", then: down), "|我要他")
+        XCTAssertEqual(keys("ji3ul4git", then: down), "|我要git")         // not a syllable: kept as typed
+        XCTAssertEqual(keys("ji3ul48w ", then: { _ in nil }), "|我要他")
+        XCTAssertEqual(AdversarialEvalTests.run("a938ek7"), "買 8 個")    // a real number stays one
+    }
 }

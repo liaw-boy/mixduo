@@ -353,12 +353,40 @@ public final class DualTrackEngine: @unchecked Sendable {
         if mode == .candidateSelecting {
             return moveCandidateSelection(delta: 1)
         }
-        guard rawInputBuffer.isEmpty && !committedChineseSegments.isEmpty else { return nil }
+        // Unfinished keys are never handed to the app (it would drop them): a whole toneless syllable (ui = ㄧㄛ)
+        // is settled as space would and its candidates open; anything else (8ㄊ, an English word) stays as typed.
+        if !rawInputBuffer.isEmpty {
+            guard isLoneTonelessSyllable() || loneFinalDigitJoiningSyllable(toneSymbol: "") != nil else { return updateCurrentState() }
+            _ = handleInput(char: " ")
+            guard rawInputBuffer.isEmpty, !committedChineseSegments.isEmpty else { return updateCurrentState() }
+        }
+        guard !committedChineseSegments.isEmpty else { return nil }
         let targetIdx = cursorIndex > 0 ? min(cursorIndex - 1, committedChineseSegments.count - 1) : 0
         rebuildCandidatesForSegment(at: targetIdx)
         guard !activeCandidates.isEmpty else { return nil }
         mode = .candidateSelecting
         return buildCompositionAction()
+    }
+
+    /// The lone 8/9/0 just before the unfinished keys, when it is their syllable's final typed first (8w = ㄊㄚ).
+    private func loneFinalDigitJoiningSyllable(toneSymbol: String) -> String? {
+        guard autoFixInvertedBopomofo, !isReplayingAsChinese, !currentSyllable.isEmpty,
+              cursorIndex == committedChineseSegments.count, let last = committedChineseSegments.indices.last,
+              committedReadings.count == committedChineseSegments.count, committedReadings[last].isEmpty,
+              case let digit = committedChineseSegments[last], digit.count == 1, "890".contains(digit),
+              let final = BopomofoParser.bopomofoSymbol(for: Character(digit))?.symbol else { return nil }
+        let reading = InvertedBopomofoSorter.normalizeSyllable(String(final) + currentSyllable) + toneSymbol
+        return bopomofoParser.lookup(syllables: reading).contains { !Self.isBopomofoText($0) } ? digit : nil
+    }
+
+    /// The unfinished keys are exactly one toneless syllable and not an English word: space would make it Chinese.
+    private func isLoneTonelessSyllable() -> Bool {
+        let keys = rawInputBuffer
+        guard !keys.isEmpty, splitOffKeys.isEmpty, currentSyllable.count == keys.count,
+              keys.allSatisfy({ BopomofoParser.bopomofoSymbol(for: $0).map { $0.type != .tone } ?? false }),
+              !englishTrie.searchExact(word: keys.lowercased()) else { return false }
+        let syllable = autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(currentSyllable) : currentSyllable
+        return bopomofoParser.lookup(syllables: syllable).contains { !Self.isBopomofoText($0) }
     }
 
     /// 按下 ↑ 上方向鍵：在選字模式中切換至上一個候選字
@@ -994,6 +1022,20 @@ public final class DualTrackEngine: @unchecked Sendable {
             }
         }
 
+        // A syllable typed final first (8w = ㄊㄚ) takes the first tone rather than leaving a stray 8.
+        if loneFinalDigitJoiningSyllable(toneSymbol: "") != nil {
+            let chineseBefore = committedChineseSegments.joined()
+            if case .commitText(let text) = handleInput(char: " ").type, text != chineseBefore + " " {
+                return EngineAction(type: .commitText(text.hasSuffix(" ") ? String(text.dropLast()) : text))
+            }
+            if rawInputBuffer.isEmpty, !committedChineseSegments.isEmpty {
+                let text = committedChineseSegments.joined()
+                habitLearner.recordCommittedText(text, isPureEnglishMode: false)
+                reset()
+                return EngineAction(type: .commitText(text))
+            }
+        }
+
         // Unfinished bopomofo (no tone yet) is dropped rather than leaking its key letters ("我 e").
         if isUnfinishedBopomofoFragment(rawInputBuffer) {
             rawInputBuffer = ""
@@ -1303,13 +1345,9 @@ public final class DualTrackEngine: @unchecked Sendable {
 
                 // 嗎 typed final first (8a7 = ㄚㄇ˙): the initial after the lone 8 settled it as a number (買 8 個),
                 // but the keys left are no syllable while the 8 joined to them is, so it was one inverted syllable.
-                if mergedCandidates.isEmpty, autoFixInvertedBopomofo, !isReplayingAsChinese,
-                   cursorIndex == committedChineseSegments.count, let last = committedChineseSegments.indices.last,
-                   committedReadings.count == committedChineseSegments.count, committedReadings[last].isEmpty,
-                   case let digit = committedChineseSegments[last], digit.count == 1, "890".contains(digit),
-                   let final = BopomofoParser.bopomofoSymbol(for: Character(digit))?.symbol,
-                   !bopomofoParser.lookup(syllables: InvertedBopomofoSorter.normalizeSyllable(String(final) + currentSyllable)
-                                          + (char == " " ? "" : String(toneSymbol))).isEmpty {
+                if !mergedCandidates.contains(where: { !Self.isBopomofoText($0) }),
+                   let digit = loneFinalDigitJoiningSyllable(toneSymbol: char == " " ? "" : String(toneSymbol)) {
+                    let last = committedChineseSegments.count - 1
                     committedChineseSegments.removeLast()
                     committedReadings.removeLast()
                     manuallySelectedIndices.remove(last)
