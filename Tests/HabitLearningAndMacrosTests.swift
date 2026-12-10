@@ -283,4 +283,27 @@ final class ContextPickMemoryTests: XCTestCase {
         reloaded.clearSelectionMemory()
         XCTAssertTrue(reloaded.contextPicks.isEmpty)
     }
+
+    func testForgettingOneLearnedItemLeavesTheRest() {
+        let learner = LocalHabitLearner()
+        learner.recordChineseSelection(reading: "ㄗㄞˋ", candidate: "再", previousWord: "請")
+        learner.recordContextPick(previous: "請", reading: "ㄗㄞˋ", candidate: "再")
+        learner.recordChineseSelection(reading: "ㄗㄞˋ", candidate: "在")
+        learner.recordChineseSelection(reading: "ㄉㄜ˙", candidate: "得")
+        learner.forgetPick(reading: "ㄗㄞˋ", candidate: "再")
+        XCTAssertEqual(learner.chinesePreferenceCounts["ㄗㄞˋ"], ["在": 1])
+        XCTAssertEqual(learner.chinesePreferenceCounts["ㄉㄜ˙"], ["得": 1])
+        XCTAssertNil(learner.contextPick(previous: "請", reading: "ㄗㄞˋ"))
+        XCTAssertNil(learner.userBigrams["請"])
+
+        let trie = EnglishTrie()
+        learner.recordEnglishUsage(word: "Git", into: trie)
+        learner.recordEnglishUsage(word: "docker", into: trie)
+        learner.recordEnglishOverChinese(keys: "ui")
+        learner.recordEnglishOverChinese(keys: "ui")
+        learner.forgetEnglishWord("GIT")
+        learner.forgetEnglishWord("ui")
+        XCTAssertEqual(learner.englishUsageCounts, ["docker": 1])
+        XCTAssertFalse(learner.prefersEnglish(keys: "ui"))
+    }
 }

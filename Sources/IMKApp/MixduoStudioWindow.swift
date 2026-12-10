@@ -94,8 +94,9 @@ public final class StudioViewModel: ObservableObject {
     // Real learned data from LocalHabitLearner (same file the input method writes).
     @Published public var habitualSentences: [LocalHabitLearner.HabitualSentenceRecord] = []
     @Published public var excludedWords: [String] = []
-    @Published public var selectionMemoryCount = 0
-    @Published public var englishUsageCount = 0
+    /// Learned picks (reading, picked word, times) and English words (word, times), most used first.
+    @Published public var learnedPicks: [(reading: String, word: String, count: Int)] = []
+    @Published public var learnedEnglish: [(word: String, count: Int)] = []
 
     // Custom Phrase Manager state
     @Published public var customChineseList: [(reading: String, phrase: String)] = []
@@ -137,8 +138,12 @@ public final class StudioViewModel: ObservableObject {
             .filter { learner.isPromoted($0) }
             .sorted { $0.lastUsedTimestamp > $1.lastUsedTimestamp }
         excludedWords = learner.excludedWords.sorted()
-        selectionMemoryCount = learner.chinesePreferenceCounts.count
-        englishUsageCount = learner.englishUsageCounts.count
+        learnedPicks = learner.chinesePreferenceCounts
+            .flatMap { reading, picks in picks.map { (reading: reading, word: $0.key, count: $0.value) } }
+            .sorted { ($0.count, $1.word) > ($1.count, $0.word) }
+        learnedEnglish = learner.englishUsageCounts.merging(learner.englishOverChinese, uniquingKeysWith: +)
+            .map { (word: $0.key, count: $0.value) }
+            .sorted { ($0.count, $1.word) > ($1.count, $0.word) }
     }
 
     private func persistHabits() {
@@ -168,6 +173,17 @@ public final class StudioViewModel: ObservableObject {
 
     public func clearSelectionMemory() {
         habits.clearSelectionMemory()
+        persistHabits()
+    }
+
+    public func forgetPick(reading: String, word: String) {
+        habits.forgetPick(reading: reading, candidate: word)
+        persistHabits()
+    }
+
+    public func forgetEnglishWord(_ word: String) {
+        habits.forgetEnglishWord(word)
+        if engine.habitLearner === habits { habits.applyEnglishUsage(to: engine.englishTrie) }
         persistHabits()
     }
 

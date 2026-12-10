@@ -277,6 +277,17 @@ private struct EmptyRow: View {
     }
 }
 
+private struct ShowAllRow: View {
+    let total: Int
+    let action: () -> Void
+    var body: some View {
+        CardRow(showDivider: false) {
+            Button("顯示全部 \(total) 筆", action: action)
+                .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Brand.indigo)
+        }
+    }
+}
+
 private struct DeleteButton: View {
     let action: () -> Void
     var body: some View {
@@ -601,6 +612,9 @@ private struct LearningPage: View {
     @ObservedObject var vm: StudioViewModel
     @State private var newExcluded = ""
     @State private var confirmClear = false
+    @State private var showAllPicks = false
+    @State private var showAllEnglish = false
+    private static let preview = 20
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -622,26 +636,48 @@ private struct LearningPage: View {
                 }
             }
 
-            Card(title: "選字與英文記憶") {
-                CardRow(showDivider: true) {
-                    HStack {
-                        Text("選字記憶").font(.system(size: 13))
-                        Spacer()
-                        Text("\(vm.selectionMemoryCount) 筆").font(.system(size: 11)).foregroundStyle(.secondary)
-                        Button("清除") { vm.clearSelectionMemory() }
-                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.red)
-                            .disabled(vm.selectionMemoryCount == 0)
+            Card(title: "選字記憶", trailing: vm.learnedPicks.isEmpty ? nil : AnyView(
+                Button("全部清除") { vm.clearSelectionMemory() }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.red)
+            )) {
+                if vm.learnedPicks.isEmpty {
+                    EmptyRow(text: "還沒有選字記憶。用 ↓ 改過的字會記住，下次同樣的注音優先出現。")
+                }
+                let picks = showAllPicks ? vm.learnedPicks : Array(vm.learnedPicks.prefix(Self.preview))
+                ForEach(Array(picks.enumerated()), id: \.offset) { i, pick in
+                    CardRow(showDivider: i < picks.count - 1 || picks.count < vm.learnedPicks.count) {
+                        HStack {
+                            Text(pick.word).font(.system(size: 13)).lineLimit(1)
+                            Text(pick.reading).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                            Spacer()
+                            Text("\(pick.count) 次").font(.system(size: 11)).foregroundStyle(.secondary)
+                            DeleteButton { vm.forgetPick(reading: pick.reading, word: pick.word) }
+                        }
                     }
                 }
-                CardRow(showDivider: false) {
-                    HStack {
-                        Text("英文用字").font(.system(size: 13))
-                        Spacer()
-                        Text("\(vm.englishUsageCount) 筆").font(.system(size: 11)).foregroundStyle(.secondary)
-                        Button("清除") { vm.clearEnglishUsage() }
-                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.red)
-                            .disabled(vm.englishUsageCount == 0)
+                if picks.count < vm.learnedPicks.count {
+                    ShowAllRow(total: vm.learnedPicks.count) { showAllPicks = true }
+                }
+            }
+
+            Card(title: "英文用字", trailing: vm.learnedEnglish.isEmpty ? nil : AnyView(
+                Button("全部清除") { vm.clearEnglishUsage() }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.red)
+            )) {
+                if vm.learnedEnglish.isEmpty {
+                    EmptyRow(text: "還沒有英文用字記錄。常打的英文字會排得更前面，用 ↓ 選過的英文下次直接出英文。")
+                }
+                let words = showAllEnglish ? vm.learnedEnglish : Array(vm.learnedEnglish.prefix(Self.preview))
+                ForEach(Array(words.enumerated()), id: \.offset) { i, entry in
+                    CardRow(showDivider: i < words.count - 1 || words.count < vm.learnedEnglish.count) {
+                        HStack {
+                            Text(entry.word).font(.system(size: 13)).lineLimit(1)
+                            Spacer()
+                            Text("\(entry.count) 次").font(.system(size: 11)).foregroundStyle(.secondary)
+                            DeleteButton { vm.forgetEnglishWord(entry.word) }
+                        }
                     }
+                }
+                if words.count < vm.learnedEnglish.count {
+                    ShowAllRow(total: vm.learnedEnglish.count) { showAllEnglish = true }
                 }
             }
 

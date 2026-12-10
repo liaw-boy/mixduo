@@ -411,6 +411,24 @@ public final class LocalHabitLearner: @unchecked Sendable {
         contextPicks.removeAll()
     }
 
+    /// Forgets one learned pick: `candidate` for `reading`, in every context it was picked in.
+    public func forgetPick(reading: String, candidate: String) {
+        func drop<V>(_ dict: inout [String: [String: V]], _ key: String) {
+            dict[key]?[candidate] = nil
+            if dict[key]?.isEmpty == true { dict[key] = nil }
+        }
+        drop(&chinesePreferenceCounts, reading)
+        for key in contextPicks.keys where key.hasSuffix("\t" + reading) { drop(&contextPicks, key) }
+        for key in userBigrams.keys { drop(&userBigrams, key) }
+    }
+
+    /// Forgets one English word's usage boost and its preference over the Chinese read from the same keys.
+    public func forgetEnglishWord(_ word: String) {
+        let word = word.lowercased()
+        englishUsageCounts[word] = nil
+        englishOverChinese[word] = nil
+    }
+
     /// Forgets English words' usage boosts (the words themselves stay in the dictionary).
     public func clearEnglishUsage() {
         englishUsageCounts.removeAll()
