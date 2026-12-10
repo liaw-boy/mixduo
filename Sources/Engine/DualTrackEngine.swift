@@ -926,10 +926,10 @@ public final class DualTrackEngine: @unchecked Sendable {
     }
 
     /// Commits the composed Chinese prefix followed by `word` (auto-spaced) and clears the composition.
-    private func commitBufferAsEnglish(_ word: String) -> EngineAction {
+    private func commitBufferAsEnglish(_ word: String, trailing: String = "") -> EngineAction {
         restoreNumbersBeforeUnits()
         restoreNumber(beforeEnglishUnit: word)
-        let combined = committedChineseSegments.joined() + EnglishCasing.apply(word)
+        let combined = committedChineseSegments.joined() + EnglishCasing.apply(word) + trailing
         let formatted = autoSpaceAfterEnglish ? ChineseEnglishAutoSpacer.format(combined) + " " : combined
         habitLearner.recordCommittedText(formatted, isPureEnglishMode: false)
         reset()
@@ -1005,6 +1005,11 @@ public final class DualTrackEngine: @unchecked Sendable {
         if smartNumericDisambiguation, !committedChineseSegments.isEmpty || followsChinese, rawInputBuffer.contains(where: \.isNumber),
            isPureNumberOrDatePattern(rawInputBuffer), digitRunEndsInTonalSyllable() {
             _ = replayAsChinese(keys: rawInputBuffer)
+        }
+
+        if let word = englishWordBeforePunctuation(),
+           case .commitText(let text) = commitBufferAsEnglish(word, trailing: String(rawInputBuffer.last!)).type {
+            return EngineAction(type: .commitText(text.hasSuffix(" ") ? String(text.dropLast()) : text))
         }
 
         // Toneless bopomofo that space would resolve (今天 with 天's first tone omitted, 基金, docker undone
@@ -1360,6 +1365,11 @@ public final class DualTrackEngine: @unchecked Sendable {
                 // (before typo recovery, which would otherwise force some Chinese character out of it).
                 // A syllable shorter than the buffer means it restarted mid-word, so the keys never formed one syllable.
                 let isSingleValidSyllable = !mergedCandidates.isEmpty && currentSyllable.count == rawInputBuffer.count
+                if char == " ", !isReplayingRun, let word = englishWordBeforePunctuation() {
+                    let committed = commitBufferAsEnglish(word, trailing: String(rawInputBuffer.last!))
+                    guard case .commitText(let text) = committed.type, !autoSpaceAfterEnglish else { return committed }
+                    return EngineAction(type: .commitText(text + " "))
+                }
                 if char == " " && !isSingleValidSyllable &&
                    englishTrie.searchExact(word: rawInputBuffer.lowercased()) &&
                    !habitLearner.excludedWords.contains(rawInputBuffer.lowercased()) {
@@ -1769,6 +1779,20 @@ public final class DualTrackEngine: @unchecked Sendable {
     }
 
     /// `lettersOnly` false: the caller already split off a bopomofo tail, whose keys may be digits (git + ㄐㄧㄚ = ru8).
+    /// A whole English word then , . or ; (also the bopomofo keys ㄝ ㄡ ㄤ) that is no Chinese syllable (ru. = 九 is):
+    /// the key is the word's punctuation (git, / iPhone.). Returns the word, with the keys restored as typed.
+    private func englishWordBeforePunctuation() -> String? {
+        let keys = splitOffKeys + rawInputBuffer
+        guard let mark = keys.last, ",.;".contains(mark), case let word = String(keys.dropLast()).lowercased(),
+              word.count >= 2, word.allSatisfy({ $0.isASCII && $0.isLetter }),
+              englishTrie.searchExact(word: word), !habitLearner.excludedWords.contains(word) else { return nil }
+        let symbols = String(keys.lowercased().compactMap { BopomofoParser.bopomofoSymbol(for: $0)?.symbol })
+        guard !bopomofoParser.lookup(syllables: InvertedBopomofoSorter.normalizeSyllable(symbols))
+                .contains(where: { !Self.isBopomofoText($0) }) else { return nil }
+        if !splitOffKeys.isEmpty { guard englishRunToCommit(lettersOnly: false) != nil else { return nil } }
+        return String(keys.dropLast())
+    }
+
     private func englishRunToCommit(lettersOnly: Bool = true) -> String? {
         let keys = splitOffKeys + rawInputBuffer
         guard keys.count >= 2, !lettersOnly || keys.allSatisfy({ $0.isASCII && $0.isLetter }),

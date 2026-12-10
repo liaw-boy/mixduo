@@ -526,4 +526,20 @@ final class RawCommitShiftSpaceTests: XCTestCase {
         XCTAssertEqual(AdversarialEvalTests.run("ji3ul4lineru84"), "我要 line 價")
         XCTAssertEqual(AdversarialEvalTests.run("ji3ul4windows0"), "我要 windows 安")
     }
+
+    /// , . ; are also ㄝ ㄡ ㄤ: after a whole English word they are its punctuation, unless they make a syllable.
+    func testPunctuationKeyAfterAnEnglishWordIsPunctuation() {
+        func type(_ typed: String) -> String {
+            let engine = DualTrackEngine()
+            var sent = ""
+            for ch in typed { if case .commitText(let t) = engine.handleInput(char: ch).type { sent += t } }
+            if case .commitText(let t)? = engine.handleEnter()?.type { sent += t }
+            return sent
+        }
+        XCTAssertEqual(type("ji3ul4git,"), "我要 git,")
+        XCTAssertEqual(type("hello, world"), "hello, world")
+        XCTAssertEqual(type("ji3ul4iphone."), "我要 iPhone.")
+        XCTAssertEqual(type("ji3ul4email, su3"), "我要 email, 你")
+        XCTAssertEqual(type("ji3ul4ru. "), "我要糾")    // ㄐㄧㄡ is a syllable: stays Chinese
+    }
 }
