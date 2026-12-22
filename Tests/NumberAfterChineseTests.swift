@@ -39,6 +39,52 @@ final class NumberAfterChineseTests: XCTestCase {
         XCTAssertTrue(run("{ㄕˊ ㄅㄚ ㄍㄨㄥ ㄐㄧㄣ}").hasPrefix("十八"))  // after a Chinese numeral
     }
 
+    func testDigitRunWithSpaceThatSpellsAWordIsChinese() {
+        let run = { AdversarialEvalTests.run(AdversarialEvalTests.keys(for: $0)) }
+        XCTAssertEqual(run("{ㄉㄚˋ ㄢ ㄑㄩ}"), "大安區")                     // 2840 + space
+        XCTAssertEqual(run("{ㄨㄛˇ ㄗㄞˋ ㄉㄚˋ ㄢ}"), "我在大安")
+        XCTAssertEqual(run("{ㄨㄤˇ ㄓㄢˋ ㄓ ㄩㄢˊ}HTTPS␣"), "網站支援 HTTPS ")  // 網 + 5045 + space
+        // No such word, or keys out of syllable order: still a number.
+        XCTAssertEqual(run("{ㄗㄞˋ}1945␣"), "在 1945")
+        XCTAssertEqual(run("{ㄍㄨㄥˋ}8240␣"), "共 8240")
+        // A unit right after shows it was the number.
+        XCTAssertEqual(run("{ㄕˋ}2940␣MB␣"), "是 2940 MB ")  // 是 was re-picked for 世代
+        XCTAssertEqual(run("{ㄏㄨㄚ ㄌㄜ˙}2840␣{ㄩㄢˊ}"), "花了 2840 元")
+    }
+
+    func testDigitRunWordKeepsItsTextUnlessAUnitFollows() {
+        let run = { AdversarialEvalTests.run(AdversarialEvalTests.keys(for: $0)) }
+        // The unit's character belongs to a word: 大安 stays.
+        XCTAssertEqual(run("2840␣{ㄩㄢˊ ㄍㄨㄥ}"), "大安員工")
+        XCTAssertEqual(run("{ㄨㄛˇ ㄗㄞˋ}2840␣{ㄉㄨˋ ㄐㄧㄚˋ}"), "我在大安度假")
+        XCTAssertEqual(run("{ㄧㄡˇ ㄓˋ ㄓ ㄖㄣˊ}"), "有志之人")
+        XCTAssertEqual(run("2840␣{ㄖㄣˊ}"), "2840 人")
+        XCTAssertEqual(run("{ㄕˋ}2840␣MB{ㄉㄜ˙}"), "是 2840 MB 的")
+        XCTAssertEqual(run("{ㄇㄞˇ}2840␣{ㄩㄢˊ ㄏㄢˋ}2840␣{ㄩㄢˊ}"), "買 2840 元和 2840 元")
+    }
+
+    func testEditingBeforeADigitRunWordNeverLosesText() {
+        let engine = DualTrackEngine()
+        let type = { (keys: String) -> String in
+            keys.reduce("") { out, key in
+                if case .commitText(let text) = engine.handleInput(char: key, isShiftPressed: key.isUppercase).type { return out + text }
+                return out
+            }
+        }
+        _ = type("ji32840 ")
+        for _ in 0..<2 { _ = engine.handleLeftArrow() }
+        _ = engine.handleBackspace()
+        _ = type("su3")
+        for _ in 0..<2 { _ = engine.handleRightArrow() }
+        XCTAssertEqual(type("MB "), "你大安 MB ")
+    }
+
+    func testAbbreviationThatIsNoSyllableIsEnglish() {
+        let run = { AdversarialEvalTests.run(AdversarialEvalTests.keys(for: $0)) }
+        XCTAssertEqual(run("{ㄩㄥˋ}ig␣{ㄌㄧㄢˊ ㄌㄨㄛˋ}"), "用 ig 聯絡")
+        XCTAssertEqual(run("{ㄩㄥˋ}gpt␣{ㄌㄧㄢˊ ㄌㄨㄛˋ}"), "用 gpt 聯絡")
+    }
+
     func testSentenceEndingPunctuationEndsTheChineseContext() {
         let engine = DualTrackEngine()
         for ch in "ji3docker " { _ = engine.handleInput(char: ch) }

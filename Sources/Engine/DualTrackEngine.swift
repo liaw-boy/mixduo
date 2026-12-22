@@ -157,6 +157,7 @@ public final class DualTrackEngine: @unchecked Sendable {
 
     public func reset() {
         spaceEndedNumberIndex = nil
+        digitRunWords.removeAll()
         if mode == .candidateSelecting {
             mode = .bilingual
         }
@@ -766,6 +767,16 @@ public final class DualTrackEngine: @unchecked Sendable {
     private func restoreNumbersBeforeUnits() {
         let total = committedChineseSegments.count
         guard committedReadings.count == total else { return }
+        for run in digitRunWords.reversed() {  // last first: a later run's `before` covers the earlier ones
+            guard let end = digitRunWordEnd(run), end < total else { continue }
+            if Self.englishUnits.contains(committedChineseSegments[end]) {
+                restoreDigitRunWord(run, trailing: " ")
+            } else if startsWithUnit(at: end) {
+                // ㄩㄢˊ after a word composes to 員; after a number it is 元.
+                if committedChineseSegments[end] == "員" { committedChineseSegments[end] = "元" }
+                restoreDigitRunWord(run)
+            }
+        }
         for i in 0..<max(0, total - 1) where !manuallySelectedIndices.contains(i) {
             guard let digits = Self.digitsSpelled(by: committedReadings[i]),
                   !(i > 0 && committedChineseSegments[i - 1].last.map { "零一二三四五六七八九十百千萬億兩幾".contains($0) } == true)
@@ -790,10 +801,48 @@ public final class DualTrackEngine: @unchecked Sendable {
             spaceEndedNumberIndex = nil
             return
         }
+        if Self.englishUnits.contains(word), let run = digitRunWords.last, digitRunWordEnd(run) == committedChineseSegments.count {
+            restoreDigitRunWord(run, trailing: " ")  // the space was typed
+            return
+        }
         guard Self.englishUnits.contains(word), cursorIndex == committedChineseSegments.count,
               let last = committedReadings.indices.last, last == committedChineseSegments.count - 1,
-              !manuallySelectedIndices.contains(last), let digits = Self.digitsSpelled(by: committedReadings[last]) else { return }
+              !manuallySelectedIndices.contains(last), !isCommonWord(at: (last - 1)..<(last + 1)),  // 大安 + MB is no 大 0 MB
+              let digits = Self.digitsSpelled(by: committedReadings[last]) else { return }
         setNumberSegment(at: last, to: digits + " ")  // the space was typed
+    }
+
+    /// The segment after a digit-run word; nil once anything up to there was edited, or the word picked by hand.
+    private func digitRunWordEnd(_ run: DigitRunWord) -> Int? {
+        let start = run.before.count, end = run.readings.count
+        guard end <= committedReadings.count, committedReadings.count == committedChineseSegments.count,
+              Array(committedReadings[..<end]) == run.readings,
+              !manuallySelectedIndices.contains(where: { (start..<end).contains($0) }) else { return nil }
+        return end
+    }
+
+    /// A unit follows a digit-run word at `i`, and is no part of a word with its neighbours (員工, 度假, 之人).
+    private func startsWithUnit(at i: Int) -> Bool {
+        let following = committedChineseSegments[i...].joined()
+        guard let unit = (Self.unitsMarkingNumber + Self.unitsAfterDigitRunWord).first(where: { following.hasPrefix($0) }),
+              unit != "員" || !manuallySelectedIndices.contains(i),
+              unit != "人" || committedChineseSegments[i - 1] != "之" else { return false }  // 有志之人
+        return !isCommonWord(at: (i - 1)..<(i + unit.count)) && !isCommonWord(at: i..<(i + unit.count + 1))
+    }
+
+    private func isCommonWord(at range: Range<Int>) -> Bool {
+        guard range.lowerBound >= 0, range.upperBound <= committedReadings.count,
+              !committedReadings[range].contains(where: \.isEmpty) else { return false }
+        let word = committedChineseSegments[range].joined()
+        return compositionCandidates(Array(committedReadings[range])).contains { $0.word == word && $0.score > Self.digitRunWordScore }
+    }
+
+    /// Only while committing: the run's other segments stay, empty, so no index moves.
+    private func restoreDigitRunWord(_ run: DigitRunWord, trailing: String = "") {
+        for (i, text) in run.before.enumerated() where !manuallySelectedIndices.contains(i) { committedChineseSegments[i] = text }
+        for i in run.before.count..<run.readings.count {
+            setNumberSegment(at: i, to: i == run.before.count ? run.digits + trailing : "")
+        }
     }
 
     private func setNumberSegment(at i: Int, to digits: String) {
@@ -813,6 +862,7 @@ public final class DualTrackEngine: @unchecked Sendable {
     private static let digitForSymbol: [Character: Character] = Dictionary(uniqueKeysWithValues:
         "012589".compactMap { digit in BopomofoParser.bopomofoSymbol(for: digit).map { ($0.symbol, digit) } })
     static let unitsMarkingNumber = ["公里", "公斤", "公分", "公尺", "分鐘", "小時", "度", "趴", "歲", "倍", "折", "塊", "元"]
+    private static let unitsAfterDigitRunWord = ["員", "人", "個", "萬", "張", "年", "次", "名", "隻"]
     static let englishUnits: Set<String> = ["KB", "MB", "GB", "TB", "Mbps", "Gbps", "GHz", "MHz", "Hz",
                                             "cm", "mm", "km", "kg", "ms", "fps", "mAh"]
 
@@ -1169,6 +1219,11 @@ public final class DualTrackEngine: @unchecked Sendable {
     private var sentenceEnded = false
     /// The number segment that space ended after Chinese (檔案有 25 + space), until something else follows it.
     private var spaceEndedNumberIndex: Int?
+    /// Digit runs + space read as a word (2840 = 大安), so a unit after one can turn it back into the number.
+    /// `before`: the segments ahead of it, which composing the word may have re-picked (剩 + 大 = 盛大);
+    /// `readings`: of everything up to its end.
+    private typealias DigitRunWord = (digits: String, before: [String], readings: [String])
+    private var digitRunWords: [DigitRunWord] = []
 
     public func handleInput(
         char: Character,
@@ -1370,6 +1425,13 @@ public final class DualTrackEngine: @unchecked Sendable {
                     guard case .commitText(let text) = committed.type, !autoSpaceAfterEnglish else { return committed }
                     return EngineAction(type: .commitText(text + " "))
                 }
+                // An abbreviation that is no one syllable either (ig would become 喔師, gpt 身吃) is English too.
+                if char == " ", !isSingleValidSyllable || !splitOffKeys.isEmpty, !isReplayingRun,
+                   EnglishCasing.acronyms.contains(splitOffKeys + rawInputBuffer), let word = englishRunToCommit() {
+                    let committed = commitBufferAsEnglish(habitLearner.prefersEnglish(keys: word) ? word.uppercased() : word)
+                    guard case .commitText(let text) = committed.type, !autoSpaceAfterEnglish else { return committed }
+                    return EngineAction(type: .commitText(text + " "))
+                }
                 if char == " " && !isSingleValidSyllable &&
                    englishTrie.searchExact(word: rawInputBuffer.lowercased()) &&
                    !habitLearner.excludedWords.contains(rawInputBuffer.lowercased()) {
@@ -1407,6 +1469,12 @@ public final class DualTrackEngine: @unchecked Sendable {
                 if char == " " && smartNumericDisambiguation && !isReplayingAsChinese &&
                    (hasToneKey || !mergedCandidates.contains(where: { !Self.isBopomofoText($0) })) &&
                    rawInputBuffer.contains(where: \.isNumber) && isPureNumberOrDatePattern(rawInputBuffer) {
+                    if digitRunSpellsWord() {
+                        let digits = rawInputBuffer, before = committedChineseSegments
+                        let action = replayAsChinese(keys: digits + " ")
+                        if before.count < committedReadings.count { digitRunWords.append((digits, before, committedReadings)) }
+                        return action
+                    }
                     if committedChineseSegments.isEmpty && !(followsChinese && digitRunEndsInTonalSyllable()) {
                         let text = rawInputBuffer + " "
                         reset()
@@ -1725,19 +1793,46 @@ public final class DualTrackEngine: @unchecked Sendable {
     /// 2026, 1930 and 3.5 do not.
     /// `firstToneAtEnd`: space is about to end the last syllable with the first tone.
     private func digitRunEndsInTonalSyllable(firstToneAtEnd: Bool = false) -> Bool {
-        guard let last = rawInputBuffer.last, firstToneAtEnd || BopomofoParser.isToneKey(last) else { return false }
+        digitRunReadings(firstToneAtEnd: firstToneAtEnd) != nil
+    }
+
+    private func digitRunReadings(firstToneAtEnd: Bool) -> [String]? {
+        guard let last = rawInputBuffer.last, firstToneAtEnd || BopomofoParser.isToneKey(last) else { return nil }
+        var readings: [String] = []
         var syllable = ""
-        for key in rawInputBuffer {
-            guard let symbol = BopomofoParser.bopomofoSymbol(for: key) else { return false }
-            guard symbol.type == .tone else { syllable.append(symbol.symbol); continue }
-            guard !syllable.isEmpty else { return false }
-            let base = autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(syllable) : syllable
-            guard bopomofoParser.lookup(syllables: base + String(symbol.symbol)).contains(where: { !Self.isBopomofoText($0) }) else { return false }
+        let endSyllable = { (tone: String) -> Bool in
+            let base = self.autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(syllable) : syllable
+            readings.append(base + tone)
             syllable = ""
+            return self.bopomofoParser.lookup(syllables: base + tone).contains { !Self.isBopomofoText($0) }
         }
-        guard !syllable.isEmpty else { return true }
-        let base = autoFixInvertedBopomofo ? InvertedBopomofoSorter.normalizeSyllable(syllable) : syllable
-        return firstToneAtEnd && bopomofoParser.lookup(syllables: base).contains(where: { !Self.isBopomofoText($0) })
+        for key in rawInputBuffer {
+            guard let symbol = BopomofoParser.bopomofoSymbol(for: key) else { return nil }
+            guard symbol.type == .tone else { syllable.append(symbol.symbol); continue }
+            guard !syllable.isEmpty, endSyllable(String(symbol.symbol)) else { return nil }
+        }
+        guard syllable.isEmpty || endSyllable("") else { return nil }
+        return readings
+    }
+
+    /// Space ends the digit run as 2+ syllables that make a word: by themselves (2840 = 大安), or the first ones
+    /// with the characters before them (網 + 5045 = 網站支). A number without such a word (1945) stays a number.
+    private static let digitRunWordScore = -5.3
+    private func digitRunSpellsWord() -> Bool {
+        // Keys in syllable order only (8240 is no 大安), and common words only, or most numbers would spell one.
+        guard let run = digitRunReadings(firstToneAtEnd: true), run.count >= 2,
+              run.joined().filter({ !"ˊˇˋ˙".contains($0) })
+                == String(rawInputBuffer.compactMap { BopomofoParser.bopomofoSymbol(for: $0) }.filter { $0.type != .tone }.map(\.symbol))
+        else { return false }
+        let isCommonWord = { (readings: [String]) in
+            self.bopomofoParser.scoredLookup(readings: readings).contains { $0.score > Self.digitRunWordScore }
+        }
+        if isCommonWord(run) { return true }
+        guard committedReadings.count == committedChineseSegments.count, cursorIndex == committedReadings.count else { return false }
+        let before = Array(committedReadings.reversed().prefix { !$0.isEmpty }.prefix(2).reversed())
+        return before.indices.contains { start in
+            run.indices.contains { isCommonWord(Array(before[start...]) + run[...$0]) }
+        }
     }
 
     /// Re-types a number-looking run with the numeric branch off, continuing the same run.
