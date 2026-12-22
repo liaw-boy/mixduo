@@ -125,6 +125,9 @@ public final class MixduoInputController: IMKInputController {
 
         // 若按住 Control，僅攔截中文全形標點組合鍵（如 Ctrl+; -> ； 或 Ctrl+, -> ，），其餘放行給系統快捷鍵
         if isControl {
+            if [36, 76].contains(event.keyCode), !isShift, !isOption, let action = engine.handleBopomofoCommit() {
+                return dispatchAction(action, bundleId: bundleId, client: client)
+            }
             if let ctrlChar = event.charactersIgnoringModifiers?.first,
                PunctuationAndSymbolTable.resolveChinesePunctuation(
                    char: ctrlChar,

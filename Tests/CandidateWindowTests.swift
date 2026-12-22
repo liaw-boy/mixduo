@@ -85,6 +85,43 @@ final class EnterKeyTests: XCTestCase {
     }
 }
 
+/// Ctrl+Enter commits the readings.
+final class BopomofoCommitTests: XCTestCase {
+    private func run(_ keys: String) -> String? {
+        let engine = DualTrackEngine()
+        for ch in keys { _ = engine.handleInput(char: ch) }
+        guard case .commitText(let text)? = engine.handleBopomofoCommit()?.type else { return nil }
+        XCTAssertTrue(engine.rawInputBuffer.isEmpty && engine.committedChineseSegments.isEmpty)
+        return text
+    }
+
+    func testReadingsAreCommittedInsteadOfCharacters() {
+        XCTAssertEqual(run("ji394"), "ㄨㄛˇ ㄞˋ")
+        XCTAssertEqual(run("hk4g4"), "ㄘㄜˋ ㄕˋ")
+        XCTAssertEqual(run("rup wu0 "), "ㄐㄧㄣ ㄊㄧㄢ", "the first tone has no mark")
+    }
+
+    func testUnresolvedKeysBecomeTheirSymbolsInTypedOrder() {
+        XCTAssertEqual(run("1"), "ㄅ")
+        XCTAssertEqual(run("1qa"), "ㄅㄆㄇ")
+        XCTAssertEqual(run("ji3e"), "ㄨㄛˇ ㄍ")
+        XCTAssertEqual(run("ji31q"), "ㄨㄛˇ ㄅㄆ")
+    }
+
+    func testNumbersEnglishAndSnippetTriggersStayAsTyped() {
+        XCTAssertEqual(run("ji325 e"), "ㄨㄛˇ 25 ㄍ")
+        XCTAssertEqual(run("~~mail"), "~~mail")
+        XCTAssertEqual(run("ji3184187"), "ㄨㄛˇ ㄅㄚˋ ㄅㄚ˙")
+        let engine = DualTrackEngine()
+        for ch in "ji3" { _ = engine.handleInput(char: ch) }
+        _ = engine.handleInput(char: "M", isShiftPressed: true)
+        for ch in "ac" { _ = engine.handleInput(char: ch) }
+        XCTAssertEqual(engine.handleBopomofoCommit()?.type, .commitText("ㄨㄛˇ Mac"))
+    }
+
+    func testNothingComposedLeavesTheKeyToTheApp() { XCTAssertNil(run("")) }
+}
+
 /// Focus changes and mode switches end the composition through flushComposition.
 final class FlushCompositionTests: XCTestCase {
     func testFlushCommitsEvenWithCandidateWindowOpen() {

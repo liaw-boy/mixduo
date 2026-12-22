@@ -323,9 +323,11 @@ public final class StudioViewModel: ObservableObject {
         refreshTelemetry()
     }
 
-    public func processEnter(isShiftPressed: Bool = false) {
-        rawKeystrokeLog.append(isShiftPressed ? "⇧⏎" : "⏎")
-        if isShiftPressed, engine.selectionRange != nil {
+    public func processEnter(isShiftPressed: Bool = false, isCtrlPressed: Bool = false) {
+        rawKeystrokeLog.append(isCtrlPressed ? "⌃⏎" : isShiftPressed ? "⇧⏎" : "⏎")
+        if isCtrlPressed {
+            if !isShiftPressed, let action = engine.handleBopomofoCommit() { applyEngineAction(action) }
+        } else if isShiftPressed, engine.selectionRange != nil {
             engine.customPhraseManager.reloadIfChanged()
             if let action = engine.addSelectionAsPhrase(), let added = engine.lastAddedCustomPhrase {
                 applyEngineAction(action)
@@ -796,7 +798,7 @@ final class SandboxInteractiveNSView: NSView {
         case 48: // Tab
             vm.processTab()
         case 36, 76: // Return / Enter（Shift+Enter：圈選時加詞）
-            vm.processEnter(isShiftPressed: isShift)
+            vm.processEnter(isShiftPressed: isShift, isCtrlPressed: isCtrl && !isOption)
         case 51: // Backspace
             vm.processBackspace()
         case 53: // Escape (三段式階層 Esc)

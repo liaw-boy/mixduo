@@ -1032,6 +1032,36 @@ public final class DualTrackEngine: @unchecked Sendable {
         return nil
     }
 
+    /// Ctrl+Enter: commits the readings instead of the characters (ㄨㄛˇ ㄞˋ), as McBopomofo does. Keys not yet
+    /// resolved become the symbols printed on them, in typed order (1qa = ㄅㄆㄇ); English already in the sentence stays.
+    /// shortcut: text completed with Tab has no readings and stays as characters, look them up if users ask.
+    public func handleBopomofoCommit() -> EngineAction? {
+        guard mode != .pureEnglish, !rawInputBuffer.isEmpty || !committedChineseSegments.isEmpty else { return nil }
+        var parts = committedChineseSegments.enumerated().map { index, text in
+            let reading = index < committedReadings.count ? committedReadings[index] : ""
+            return reading.isEmpty ? text : reading
+        }
+        if isShiftRun || rawInputBuffer.hasPrefix("~~") {
+            parts.append(rawInputBuffer)  // English begun with Shift, or a snippet trigger: not bopomofo keys
+        } else if !rawInputBuffer.isEmpty {
+            // Digits split off as a number while typing this same run (1q) are its first keys; a number ended by space is not.
+            var keys = rawInputBuffer
+            if let digits = parts.last, digits.allSatisfy({ $0.isASCII && $0.isNumber }), lastRunKeys == digits + keys {
+                keys = parts.removeLast() + keys
+            }
+            var symbols = ""
+            for key in keys {
+                if let last = symbols.last, "ˊˇˋ˙".contains(last) { symbols += " " }
+                symbols.append(BopomofoParser.bopomofoSymbol(for: key)?.symbol ?? key)
+            }
+            parts.append(symbols)
+        }
+        reset()
+        precedingChinese = ""
+        sentenceEnded = true
+        return EngineAction(type: .commitText(parts.joined(separator: " ").replacingOccurrences(of: "ˉ", with: "")))
+    }
+
     public func handleEnter() -> EngineAction? {
         // Enter always commits (as in Apple Zhuyin); a Shift+arrow selection is only a highlight here.
         selectionRange = nil
