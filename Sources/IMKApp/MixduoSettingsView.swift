@@ -485,6 +485,8 @@ private struct VocabularyPage: View {
     @State private var word = ""
     @State private var trigger = "~~"
     @State private var expansion = ""
+    @State private var showAll: Set<Kind> = []
+    private static let preview = 20
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -500,9 +502,16 @@ private struct VocabularyPage: View {
                     }
                     .buttonStyle(.plain)
                 }
+                Spacer()
+                Group {
+                    Button("匯入…") { vm.importVocabulary() }
+                    Button("匯出…") { vm.exportVocabulary() }
+                }
+                .buttonStyle(.plain).font(.system(size: 12.5)).foregroundStyle(Brand.indigo).padding(.leading, 8)
             }
 
             Text(hint).font(.system(size: 12)).foregroundStyle(.secondary)
+            if !vm.vocabularyMessage.isEmpty { Text(vm.vocabularyMessage).font(.system(size: 12, weight: .medium)) }
 
             switch kind {
             case .chinese: chinese
@@ -510,11 +519,19 @@ private struct VocabularyPage: View {
             case .snippet: snippets
             }
         }
+        .onAppear { vm.vocabularyMessage = ""; vm.reloadVocabulary() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in vm.reloadVocabulary() }
+    }
+
+    private func shownCount(of total: Int) -> Int { showAll.contains(kind) ? total : min(total, Self.preview) }
+
+    @ViewBuilder private func showAllRow(total: Int) -> some View {
+        if shownCount(of: total) < total { ShowAllRow(total: total) { showAll.insert(kind) } }
     }
 
     private var hint: String {
         switch kind {
-        case .chinese: return "打字時用 Shift + ← / → 圈選文字再按 Enter，也能直接加詞。"
+        case .chinese: return "打字時用 Shift + ← / → 圈選文字再按 Shift + Enter，也能直接加詞。"
         case .english: return "加入的單字會出現在英文預測中，按 Tab 補完。"
         case .snippet: return "打出觸發詞（例如 ~~mail）就會展開成完整內容。"
         }
@@ -535,7 +552,7 @@ private struct VocabularyPage: View {
         }
         Card(title: "我的中文詞 · \(vm.customChineseList.count)") {
             if vm.customChineseList.isEmpty { EmptyRow(text: "還沒有自訂詞彙") }
-            ForEach(Array(vm.customChineseList.enumerated()), id: \.offset) { i, item in
+            ForEach(Array(vm.customChineseList.prefix(shownCount(of: vm.customChineseList.count)).enumerated()), id: \.offset) { i, item in
                 CardRow(showDivider: i < vm.customChineseList.count - 1) {
                     HStack {
                         Text(item.phrase).font(.system(size: 13, weight: .medium))
@@ -545,6 +562,7 @@ private struct VocabularyPage: View {
                     }
                 }
             }
+            showAllRow(total: vm.customChineseList.count)
         }
     }
 
@@ -562,7 +580,7 @@ private struct VocabularyPage: View {
         }
         Card(title: "我的英文單字 · \(vm.customEnglishList.count)") {
             if vm.customEnglishList.isEmpty { EmptyRow(text: "還沒有自訂單字") }
-            ForEach(Array(vm.customEnglishList.enumerated()), id: \.offset) { i, item in
+            ForEach(Array(vm.customEnglishList.prefix(shownCount(of: vm.customEnglishList.count)).enumerated()), id: \.offset) { i, item in
                 CardRow(showDivider: i < vm.customEnglishList.count - 1) {
                     HStack {
                         Text(item.word).font(.system(size: 13, weight: .medium))
@@ -571,6 +589,7 @@ private struct VocabularyPage: View {
                     }
                 }
             }
+            showAllRow(total: vm.customEnglishList.count)
         }
     }
 
@@ -589,7 +608,7 @@ private struct VocabularyPage: View {
         }
         Card(title: "我的快捷文字 · \(vm.customSnippetsList.count)") {
             if vm.customSnippetsList.isEmpty { EmptyRow(text: "還沒有快捷文字") }
-            ForEach(Array(vm.customSnippetsList.enumerated()), id: \.offset) { i, item in
+            ForEach(Array(vm.customSnippetsList.prefix(shownCount(of: vm.customSnippetsList.count)).enumerated()), id: \.offset) { i, item in
                 CardRow(showDivider: i < vm.customSnippetsList.count - 1) {
                     HStack(spacing: 12) {
                         Text(item.trigger)
@@ -602,6 +621,7 @@ private struct VocabularyPage: View {
                     }
                 }
             }
+            showAllRow(total: vm.customSnippetsList.count)
         }
     }
 }

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import CoreML
 import Carbon
+import UniformTypeIdentifiers
 import MixduoEngine
 
 public enum StudioNavigationTab: String, CaseIterable, Identifiable, Hashable {
@@ -102,6 +103,8 @@ public final class StudioViewModel: ObservableObject {
     @Published public var customChineseList: [(reading: String, phrase: String)] = []
     @Published public var customEnglishList: [(word: String, frequency: Int)] = []
     @Published public var customSnippetsList: [(trigger: String, expansion: String)] = []
+    /// Result of the last import, export or failed save, shown on the 詞彙 page.
+    @Published public var vocabularyMessage: String = ""
 
     // Installation status
     @Published public var inputMethodStatus: InputMethodStatus = .notInstalled
@@ -309,9 +312,10 @@ public final class StudioViewModel: ObservableObject {
     public func processEnter(isShiftPressed: Bool = false) {
         rawKeystrokeLog.append(isShiftPressed ? "⇧⏎" : "⏎")
         if isShiftPressed, engine.selectionRange != nil {
+            engine.customPhraseManager.reloadIfChanged()
             if let action = engine.addSelectionAsPhrase(), let added = engine.lastAddedCustomPhrase {
                 applyEngineAction(action)
-                refreshCustomLists()
+                persistVocabulary()
                 statusBannerMessage = "✨ 現場圈詞成功！已將「\(added)」加入個人詞庫，下次連打自動優先配詞。"
             }
         } else if let action = isShiftPressed ? engine.handleRawCommit() : engine.handleEnter() {
@@ -463,11 +467,13 @@ public final class StudioViewModel: ObservableObject {
         let trimmedReading = reading.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedPhrase = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedReading.isEmpty, !trimmedPhrase.isEmpty else { return }
+        engine.customPhraseManager.reloadIfChanged()
         engine.customPhraseManager.addCustomChinesePhrase(reading: trimmedReading, phrase: trimmedPhrase)
         persistVocabulary()
     }
 
     public func deleteChinesePhrase(reading: String, phrase: String) {
+        engine.customPhraseManager.reloadIfChanged()
         var currentPhrases = engine.customPhraseManager.chinesePhrases
         if var list = currentPhrases[reading] {
             list.removeAll { $0 == phrase }
@@ -487,11 +493,13 @@ public final class StudioViewModel: ObservableObject {
     public func addEnglishWord(word: String, frequency: Int) {
         let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        engine.customPhraseManager.reloadIfChanged()
         engine.customPhraseManager.addCustomEnglishWord(trimmed, frequency: max(1, frequency), into: engine.englishTrie)
         persistVocabulary()
     }
 
     public func deleteEnglishWord(word: String) {
+        engine.customPhraseManager.reloadIfChanged()
         var currentEnglish = engine.customPhraseManager.englishWords
         currentEnglish.removeValue(forKey: word)
         reloadCustomPhraseStore(
@@ -505,11 +513,13 @@ public final class StudioViewModel: ObservableObject {
         let trimmedTrigger = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedExpansion = expansion.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTrigger.isEmpty, !trimmedExpansion.isEmpty else { return }
+        engine.customPhraseManager.reloadIfChanged()
         engine.customPhraseManager.addSnippet(trigger: trimmedTrigger, expansion: trimmedExpansion)
         persistVocabulary()
     }
 
     public func deleteSnippet(trigger: String) {
+        engine.customPhraseManager.reloadIfChanged()
         var currentSnippets = engine.customPhraseManager.snippets
         currentSnippets.removeValue(forKey: trigger)
         reloadCustomPhraseStore(
@@ -542,7 +552,7 @@ public final class StudioViewModel: ObservableObject {
             try engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
             refreshCustomLists()
         } catch {
-            statusBannerMessage = "更新詞庫時發生錯誤：\(error.localizedDescription)"
+            vocabularyMessage = "更新詞庫時發生錯誤：\(error.localizedDescription)"
         }
     }
 
@@ -550,17 +560,61 @@ public final class StudioViewModel: ObservableObject {
         do {
             try engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
         } catch {
-            statusBannerMessage = "儲存詞庫失敗：\(error.localizedDescription)"
+            vocabularyMessage = "儲存詞庫失敗：\(error.localizedDescription)"
         }
         refreshCustomLists()
     }
 
-    public func exportCustomPhrasesToDefaultLocation() -> String {
-        do {
-            try engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
-            return "已成功儲存至 \(CustomPhraseManager.defaultFileURL.path)"
-        } catch {
-            return "儲存失敗：\(error.localizedDescription)"
+    /// Phrases added while typing are saved by the input method, which may be another process.
+    public func reloadVocabulary() {
+        if engine.customPhraseManager.reloadIfChanged() {
+            engine.customPhraseManager.registerEnglishWords(into: engine.englishTrie)
+        }
+        refreshCustomLists()
+    }
+
+    // The panels are sheets, not `runModal`, which would block typing when this runs in the input method.
+    public func exportVocabulary() {
+        guard let window = MixduoStudioWindowController.shared.window else { return }
+        reloadVocabulary()
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Mixduo 詞庫.json"
+        panel.allowedContentTypes = [.json]
+        panel.message = "檔案包含你的快捷文字，可能有地址等個人內容，請小心保管。"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            do {
+                try self.engine.customPhraseManager.export(to: url)
+                self.vocabularyMessage = "已匯出到「\(url.lastPathComponent)」。"
+            } catch {
+                self.vocabularyMessage = "匯出失敗：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    public func importVocabulary() {
+        guard let window = MixduoStudioWindowController.shared.window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.message = "選擇從 Mixduo 匯出的詞庫。會加到現有詞庫，不會刪除或改掉你原有的內容。"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            self.reloadVocabulary()
+            do {
+                let result = try self.engine.customPhraseManager.importMerging(from: url)
+                self.vocabularyMessage = "新增 \(result.added) 筆，\(result.alreadyPresent) 筆已經有了"
+                    + (result.invalid > 0 ? "，\(result.invalid) 筆格式不符已略過。" : "。")
+                self.engine.customPhraseManager.registerEnglishWords(into: self.engine.englishTrie)
+                self.persistVocabulary()
+            } catch CustomPhraseManager.ImportError.tooLarge {
+                self.vocabularyMessage = "匯入失敗：檔案太大。"
+            } catch CustomPhraseManager.ImportError.tooManyEntries {
+                self.vocabularyMessage = "匯入失敗：合併後會超過 1 萬筆。"
+            } catch CustomPhraseManager.ImportError.notAVocabularyFile {
+                self.vocabularyMessage = "匯入失敗：這不是 Mixduo 匯出的詞庫檔。"
+            } catch {
+                self.vocabularyMessage = "匯入失敗：\(error.localizedDescription)"
+            }
         }
     }
 

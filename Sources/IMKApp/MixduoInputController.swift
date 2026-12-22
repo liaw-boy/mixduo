@@ -9,6 +9,7 @@ public final class MixduoInputController: IMKInputController {
     public let floatingController = FloatingCandidateController()
     private var candidatePanel: FloatingCandidatePanel?
     private var settings = MixduoSettings.load()
+    private var registeredEnglishRevision: Int?
 
     // Vocabulary and habits are shared process-wide objects; only this engine's trie and settings need refreshing.
     override public func activateServer(_ sender: Any!) {
@@ -18,16 +19,20 @@ public final class MixduoInputController: IMKInputController {
         // The Studio runs in another process and may have cleared or edited habits since we last saved.
         try? engine.habitLearner.load(from: LocalHabitLearner.defaultStorageURL())
         engine.habitLearner.applyEnglishUsage(to: engine.englishTrie)
-        engine.customPhraseManager.registerEnglishWords(into: engine.englishTrie)
+        engine.customPhraseManager.reloadIfChanged()
+        if registeredEnglishRevision != engine.customPhraseManager.englishRevision {
+            engine.customPhraseManager.registerEnglishWords(into: engine.englishTrie)
+            registeredEnglishRevision = engine.customPhraseManager.englishRevision
+        }
         settings = MixduoSettings.load()
         settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
     }
 
-    // Persist learning and phrases added inline (Shift+arrows, Enter) so they survive restarts.
+    // Persist learning so it survives restarts. Phrases are saved when added: saving them here would
+    // overwrite what the Studio process just wrote.
     override public func deactivateServer(_ sender: Any!) {
         commitComposition(sender)
         try? engine.habitLearner.save(to: LocalHabitLearner.defaultStorageURL())
-        try? engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
         super.deactivateServer(sender)
     }
 
@@ -193,15 +198,18 @@ public final class MixduoInputController: IMKInputController {
         case 36, 76: // Return / Enter 一律送出；Shift+Enter：有圈選時加詞，否則原樣送出按鍵
             if isShift, engine.selectionRange != nil {
                 // An invalid selection (one character, English) adds nothing; swallow rather than commit.
+                engine.customPhraseManager.reloadIfChanged()
                 guard let action = engine.addSelectionAsPhrase() else { return true }
+                try? engine.customPhraseManager.save(to: CustomPhraseManager.defaultFileURL)
                 return dispatchAction(action, bundleId: bundleId, client: client)
             }
             if isShift, let action = engine.handleRawCommit() {
                 return dispatchAction(action, bundleId: bundleId, client: client)
             }
+            let expandsSnippet = engine.enterExpandsSnippet
             if let action = engine.handleEnter() {
                 let handled = dispatchAction(action, bundleId: bundleId, client: client)
-                if case .commitText(let text) = action.type, DualTrackEngine.enterAlsoSubmits(committed: text) { return false }
+                if case .commitText(let text) = action.type, !expandsSnippet, DualTrackEngine.enterAlsoSubmits(committed: text) { return false }
                 return handled
             }
             return false

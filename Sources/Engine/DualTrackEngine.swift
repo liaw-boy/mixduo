@@ -975,6 +975,11 @@ public final class DualTrackEngine: @unchecked Sendable {
         return !text.isEmpty && text.allSatisfy(\.isASCII)
     }
 
+    /// Enter would expand a snippet. That Enter must not also reach the app: in a terminal it would run the text unseen.
+    public var enterExpandsSnippet: Bool {
+        rawInputBuffer.hasPrefix("~~") && customPhraseManager.matchSnippet(trigger: rawInputBuffer) != nil
+    }
+
     /// Commits the composed Chinese prefix followed by `word` (auto-spaced) and clears the composition.
     private func commitBufferAsEnglish(_ word: String, trailing: String = "") -> EngineAction {
         restoreNumbersBeforeUnits()
