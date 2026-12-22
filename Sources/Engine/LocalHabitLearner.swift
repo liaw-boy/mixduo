@@ -98,12 +98,15 @@ public final class LocalHabitLearner: @unchecked Sendable {
         "全力以": "赴"
     ]
 
+    /// Modification date of the file as last read or written here; another process may have changed it since.
+    private var syncedDate: Date?
+
     public init() {}
 
     /// One instance per process (see CustomPhraseManager.shared): avoids controllers overwriting each other's learning.
     public static let shared: LocalHabitLearner = {
         let learner = LocalHabitLearner()
-        try? learner.load(from: defaultStorageURL()) // absent on first run
+        learner.reloadIfChanged() // absent on first run
         return learner
     }()
 
@@ -294,10 +297,21 @@ public final class LocalHabitLearner: @unchecked Sendable {
     ) {
         guard !reading.isEmpty, !candidate.isEmpty else { return }
         let cap = Self.maxSelectionCount
+        // Picking another word halves its rivals, so a changed habit wins after a few picks instead of having to
+        // outnumber the old count. A phrase is also recorded under its last syllable: it is no rival to single characters.
+        for rival in (chinesePreferenceCounts[reading] ?? [:]).keys where rival != candidate && rival.count == candidate.count {
+            Self.halve(&chinesePreferenceCounts, reading, rival)
+            if let previousWord { Self.halve(&userBigrams, previousWord, rival) }
+        }
         chinesePreferenceCounts[reading, default: [:]][candidate] = min(cap, (chinesePreferenceCounts[reading]?[candidate] ?? 0) + 1)
         if let prev = previousWord, !prev.isEmpty {
             userBigrams[prev, default: [:]][candidate] = min(cap, (userBigrams[prev]?[candidate] ?? 0) + 1)
         }
+    }
+
+    private static func halve(_ counts: inout [String: [String: Int]], _ key: String, _ word: String) {
+        guard let count = counts[key]?[word] else { return }
+        counts[key]?[word] = count > 1 ? count / 2 : nil
     }
 
     public func recordContextPick(previous: String, reading: String, candidate: String,
@@ -305,6 +319,9 @@ public final class LocalHabitLearner: @unchecked Sendable {
         guard !previous.isEmpty, !reading.isEmpty, !candidate.isEmpty else { return }
         let key = previous + "\t" + reading
         var picks = contextPicks[key] ?? [:]
+        for (rival, pick) in picks where rival != candidate {  // as in recordChineseSelection
+            picks[rival] = pick.count > 1 ? ContextPick(count: pick.count / 2, lastUsed: pick.lastUsed) : nil
+        }
         let count = min(Self.maxSelectionCount, (picks[candidate]?.count ?? 0) + 1)
         picks[candidate] = ContextPick(count: count, lastUsed: now)
         contextPicks[key] = picks
@@ -402,6 +419,24 @@ public final class LocalHabitLearner: @unchecked Sendable {
         try data.write(to: url, options: .atomic)
         // Typing habits are personal: readable by this user only.
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        syncedDate = url.fileModificationDate
+    }
+
+    /// Re-reads the file when something else wrote it since our last load or save. Call before an edit in the Studio.
+    @discardableResult
+    public func reloadIfChanged(from url: URL = LocalHabitLearner.defaultStorageURL()) -> Bool {
+        guard let date = url.fileModificationDate, date != syncedDate else { return false }
+        if (try? load(from: url)) != nil { return true }
+        url.keepDamagedCopy()
+        syncedDate = date
+        return false
+    }
+
+    /// Saves what typing taught, unless the Studio wrote the file meanwhile: it only does so when the user deletes
+    /// or edits something, which must not come back. What was learned since the last save is dropped then.
+    /// shortcut: no lock between that check and the write, add a file lock if both processes ever save within milliseconds.
+    public func saveLearning(to url: URL = LocalHabitLearner.defaultStorageURL()) throws {
+        if !reloadIfChanged(from: url) { try save(to: url) }
     }
 
     /// Forgets which candidates were picked (reading preferences and word-pair habits).
@@ -450,18 +485,28 @@ public final class LocalHabitLearner: @unchecked Sendable {
     }
 
     public func load(from url: URL) throws {
+        let date = url.fileModificationDate  // before reading, so a write in between is seen next time
         let data = try Data(contentsOf: url)
         let payload = try JSONDecoder().decode(PersistedPayload.self, from: data)
         rememberHabitualSentences = payload.rememberHabitualSentences
         enableChineseContinuation = payload.enableChineseContinuation
-        habitualSentences = payload.habitualSentences
+        // Counts are clamped: an absurd one in the file would overflow and crash on every activation.
+        func clamp(_ count: Int) -> Int { min(max(count, 0), Self.maxSelectionCount) }
+        habitualSentences = payload.habitualSentences.mapValues { record in
+            var record = record
+            record.count = min(max(record.count, 0), 1_000_000)
+            return record
+        }
         excludedWords = payload.excludedWords
-        chinesePreferenceCounts = payload.chinesePreferenceCounts
-        userBigrams = payload.userBigrams
-        englishUsageCounts = payload.englishUsageCounts
-        contextPicks = payload.contextPicks ?? [:]
-        englishOverChinese = payload.englishOverChinese ?? [:]
+        chinesePreferenceCounts = payload.chinesePreferenceCounts.mapValues { $0.mapValues(clamp) }
+        userBigrams = payload.userBigrams.mapValues { $0.mapValues(clamp) }
+        englishUsageCounts = payload.englishUsageCounts.mapValues(clamp)
+        contextPicks = (payload.contextPicks ?? [:]).mapValues {
+            $0.mapValues { ContextPick(count: clamp($0.count), lastUsed: $0.lastUsed) }
+        }
+        englishOverChinese = (payload.englishOverChinese ?? [:]).mapValues(clamp)
         pruneHabitualSentences()
+        syncedDate = date
     }
 
     public static func defaultStorageURL() -> URL {

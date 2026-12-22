@@ -34,6 +34,7 @@ public final class StudioViewModel: ObservableObject {
     public let engine: DualTrackEngine
     /// The learned data the 學習 page shows and edits; 試打 types into `engine`, which may learn into a copy.
     private let habits: LocalHabitLearner
+    private let habitsURL: URL
     public let floatingController: FloatingCandidateController
     public let shiftDetector: ShiftTapDetector
 
@@ -98,6 +99,8 @@ public final class StudioViewModel: ObservableObject {
     /// Learned picks (reading, picked word, times) and English words (word, times), most used first.
     @Published public var learnedPicks: [(reading: String, word: String, count: Int)] = []
     @Published public var learnedEnglish: [(word: String, count: Int)] = []
+    /// A failed save, shown on the 學習 page.
+    @Published public var learningMessage: String = ""
 
     // Custom Phrase Manager state
     @Published public var customChineseList: [(reading: String, phrase: String)] = []
@@ -114,11 +117,13 @@ public final class StudioViewModel: ObservableObject {
     public init(
         engine: DualTrackEngine = DualTrackEngine(),
         habits: LocalHabitLearner? = nil,
+        habitsURL: URL = LocalHabitLearner.defaultStorageURL(),
         floatingController: FloatingCandidateController = FloatingCandidateController(),
         shiftDetector: ShiftTapDetector = ShiftTapDetector(policy: .singleTapEitherShift)
     ) {
         self.engine = engine
         self.habits = habits ?? engine.habitLearner
+        self.habitsURL = habitsURL
         self.floatingController = floatingController
         self.shiftDetector = shiftDetector
         self.hudState = floatingController.state
@@ -149,63 +154,72 @@ public final class StudioViewModel: ObservableObject {
             .sorted { ($0.count, $1.word) > ($1.count, $0.word) }
     }
 
-    private func persistHabits() {
+    /// Shows what the input method, which may be another process, learned since.
+    public func reloadHabits() {
+        if habits.reloadIfChanged(from: habitsURL) { syncSandbox() }
+        refreshHabits()
+    }
+
+    /// 試打用的複本跟上（排除詞、清除、新學到的），試打期間學到的不保留。
+    private func syncSandbox() {
+        guard engine.habitLearner !== habits else { return }
+        engine.habitLearner.copyContents(from: habits)
+        engine.habitLearner.rememberHabitualSentences = settings.rememberHabitualSentences  // settings win over the copied flag
+        engine.habitLearner.applyEnglishUsage(to: engine.englishTrie)
+    }
+
+    private func editHabits(clearing: Bool = false, _ change: () -> Void) {
+        habits.reloadIfChanged(from: habitsURL)
+        if clearing { habitsURL.removeDamagedCopy() }
+        change()
         do {
-            try habits.save(to: LocalHabitLearner.defaultStorageURL())
+            try habits.save(to: habitsURL)
+            learningMessage = ""
         } catch {
-            statusBannerMessage = "儲存學習資料失敗：\(error.localizedDescription)"
+            learningMessage = "儲存失敗，這次的修改可能不會保留：\(error.localizedDescription)"
         }
-        // 試打用的複本跟上（排除詞、清除），試打期間學到的不保留。
-        if engine.habitLearner !== habits {
-            engine.habitLearner.copyContents(from: habits)
-            engine.habitLearner.rememberHabitualSentences = settings.rememberHabitualSentences  // settings win over the copied flag
-            engine.habitLearner.applyEnglishUsage(to: engine.englishTrie)
-        }
+        syncSandbox()
         refreshHabits()
     }
 
     public func removeHabitualSentence(_ sentence: String) {
-        habits.removeHabitualSentence(sentence)
-        persistHabits()
+        editHabits { habits.removeHabitualSentence(sentence) }
     }
 
     public func clearAllHabitualSentences() {
-        habits.clearAllHabitualSentences()
-        persistHabits()
+        editHabits(clearing: true) { habits.clearAllHabitualSentences() }
     }
 
     public func clearSelectionMemory() {
-        habits.clearSelectionMemory()
-        persistHabits()
+        editHabits(clearing: true) { habits.clearSelectionMemory() }
     }
 
     public func forgetPick(reading: String, word: String) {
-        habits.forgetPick(reading: reading, candidate: word)
-        persistHabits()
+        editHabits { habits.forgetPick(reading: reading, candidate: word) }
     }
 
     public func forgetEnglishWord(_ word: String) {
-        habits.forgetEnglishWord(word)
-        if engine.habitLearner === habits { habits.applyEnglishUsage(to: engine.englishTrie) }
-        persistHabits()
+        editHabits {
+            habits.forgetEnglishWord(word)
+            if engine.habitLearner === habits { habits.applyEnglishUsage(to: engine.englishTrie) }
+        }
     }
 
     public func clearEnglishUsage() {
-        habits.clearEnglishUsage()
-        if engine.habitLearner === habits { habits.applyEnglishUsage(to: engine.englishTrie) }
-        persistHabits()
+        editHabits(clearing: true) {
+            habits.clearEnglishUsage()
+            if engine.habitLearner === habits { habits.applyEnglishUsage(to: engine.englishTrie) }
+        }
     }
 
     public func addExcludedWord(_ word: String) {
         let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        habits.addExcludedWord(trimmed)
-        persistHabits()
+        editHabits { habits.addExcludedWord(trimmed) }
     }
 
     public func removeExcludedWord(_ word: String) {
-        habits.removeExcludedWord(word)
-        persistHabits()
+        editHabits { habits.removeExcludedWord(word) }
     }
 
     public func refreshTelemetry() {

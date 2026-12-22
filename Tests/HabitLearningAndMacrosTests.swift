@@ -284,6 +284,33 @@ final class ContextPickMemoryTests: XCTestCase {
         XCTAssertTrue(reloaded.contextPicks.isEmpty)
     }
 
+    func testAChangedHabitWinsAfterAFewPicks() {
+        let learner = LocalHabitLearner()
+        func top() -> String? { learner.rankChineseCandidates(["再", "在"], reading: "ㄗㄞˋ", previousWord: "想").first }
+        learner.recordChineseSelection(reading: "ㄇㄞˇ", candidate: "買", previousWord: "想")
+        for _ in 0..<30 { learner.recordChineseSelection(reading: "ㄗㄞˋ", candidate: "再", previousWord: "想") }
+        learner.recordChineseSelection(reading: "ㄗㄞˋ", candidate: "在", previousWord: "想")
+        XCTAssertEqual(top(), "再", "one stray pick does not undo a habit")
+        for _ in 0..<3 { learner.recordChineseSelection(reading: "ㄗㄞˋ", candidate: "在", previousWord: "想") }
+        XCTAssertEqual(top(), "在")
+        XCTAssertEqual(learner.userBigrams["想"]?["買"], 1, "words of other readings are untouched")
+
+        let before = learner.chinesePreferenceCounts["ㄗㄞˋ"]
+        learner.recordChineseSelection(reading: "ㄗㄞˋ", candidate: "現在")
+        XCTAssertEqual(learner.chinesePreferenceCounts["ㄗㄞˋ"]?.filter { $0.key.count == 1 }, before, "a phrase is no rival")
+    }
+
+    func testAChangedContextPickWinsAfterAFewPicks() {
+        let learner = LocalHabitLearner()
+        func pick(_ word: String) { learner.recordContextPick(previous: "想", reading: "ㄗㄞˋ", candidate: word, now: 0) }
+        func current() -> String? { learner.contextPick(previous: "想", reading: "ㄗㄞˋ", now: 0) }
+        for _ in 0..<30 { pick("再") }
+        pick("在")
+        XCTAssertEqual(current(), "再")
+        for _ in 0..<3 { pick("在") }
+        XCTAssertEqual(current(), "在")
+    }
+
     func testForgettingOneLearnedItemLeavesTheRest() {
         let learner = LocalHabitLearner()
         learner.recordChineseSelection(reading: "ㄗㄞˋ", candidate: "再", previousWord: "請")
@@ -305,5 +332,97 @@ final class ContextPickMemoryTests: XCTestCase {
         learner.forgetEnglishWord("ui")
         XCTAssertEqual(learner.englishUsageCounts, ["docker": 1])
         XCTAssertFalse(learner.prefersEnglish(keys: "ui"))
+    }
+}
+
+/// The Studio and the input method are separate processes sharing one file.
+final class SharedHabitFileTests: XCTestCase {
+    private var file: URL!
+
+    override func setUp() {
+        file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("habits.json")
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+
+    func testDeletingInTheStudioKeepsNewLearningAndIsNotUndone() throws {
+        let inputMethod = LocalHabitLearner(), studio = LocalHabitLearner()
+        inputMethod.recordEnglishUsage(word: "alpha", into: EnglishTrie())
+        try inputMethod.saveLearning(to: file)
+        XCTAssertTrue(studio.reloadIfChanged(from: file))
+
+        // Learned while the Studio is open: its next edit must not drop this.
+        inputMethod.recordEnglishUsage(word: "beta", into: EnglishTrie())
+        try inputMethod.saveLearning(to: file)
+        studio.reloadIfChanged(from: file)
+        studio.forgetEnglishWord("alpha")
+        try studio.save(to: file)
+
+        // The input method still holds alpha: leaving the text field must not write it back.
+        try inputMethod.saveLearning(to: file)
+        XCTAssertEqual(Set(inputMethod.englishUsageCounts.keys), ["beta"])
+        let saved = LocalHabitLearner()
+        try saved.load(from: file)
+        XCTAssertEqual(Set(saved.englishUsageCounts.keys), ["beta"])
+
+        // And learning goes on being saved afterwards.
+        inputMethod.recordEnglishUsage(word: "gamma", into: EnglishTrie())
+        try inputMethod.saveLearning(to: file)
+        try saved.load(from: file)
+        XCTAssertEqual(Set(saved.englishUsageCounts.keys), ["beta", "gamma"])
+    }
+
+    @MainActor
+    func testStudioDeletionKeepsWhatTheInputMethodLearnedMeanwhile() throws {
+        let inputMethod = LocalHabitLearner()
+        for word in ["alpha", "beta"] { inputMethod.recordEnglishUsage(word: word, into: EnglishTrie()) }
+        try inputMethod.saveLearning(to: file)
+        let engine = DualTrackEngine(customPhraseManager: CustomPhraseManager(), habitLearner: LocalHabitLearner())
+        let studio = StudioViewModel(engine: engine, habits: LocalHabitLearner(), habitsURL: file)
+        studio.reloadHabits()
+        XCTAssertEqual(Set(engine.habitLearner.englishUsageCounts.keys), ["alpha", "beta"], "試打 follows")
+
+        inputMethod.recordEnglishUsage(word: "gamma", into: EnglishTrie())
+        try inputMethod.saveLearning(to: file)
+        studio.forgetEnglishWord("alpha")
+        let saved = LocalHabitLearner()
+        try saved.load(from: file)
+        XCTAssertEqual(Set(saved.englishUsageCounts.keys), ["beta", "gamma"])
+        XCTAssertEqual(studio.learningMessage, "")
+
+        // A folder in the file's place makes the save fail: the page must say so.
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file.appendingPathComponent("x"), withIntermediateDirectories: true)
+        studio.forgetEnglishWord("beta")
+        XCTAssertFalse(studio.learningMessage.isEmpty)
+    }
+
+    @MainActor
+    func testAbsurdCountsLoadAndClearingRemovesTheDamagedCopy() throws {
+        let source = LocalHabitLearner()
+        source.recordEnglishUsage(word: "alpha", into: EnglishTrie())
+        try source.save(to: file)
+        let json = try String(contentsOf: file, encoding: .utf8)
+        let huge = json.replacingOccurrences(of: "\"alpha\" : 1", with: "\"alpha\" : \(Int.max)")
+        XCTAssertNotEqual(json, huge)
+        try Data(huge.utf8).write(to: file)
+        try Data("old".utf8).write(to: file.appendingPathExtension("damaged"))
+
+        let engine = DualTrackEngine(customPhraseManager: CustomPhraseManager(), habitLearner: LocalHabitLearner())
+        let studio = StudioViewModel(engine: engine, habits: LocalHabitLearner(), habitsURL: file)
+        studio.reloadHabits()
+        XCTAssertEqual(engine.habitLearner.englishUsageCounts["alpha"], LocalHabitLearner.maxSelectionCount)
+        studio.clearEnglishUsage()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.appendingPathExtension("damaged").path))
+    }
+
+    func testDamagedFileIsKeptAsideAndLearningGoesOn() throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{ damaged".utf8).write(to: file)
+        let learner = LocalHabitLearner()
+        learner.recordEnglishUsage(word: "alpha", into: EnglishTrie())
+        try learner.saveLearning(to: file)
+        XCTAssertEqual(try String(contentsOf: file.appendingPathExtension("damaged"), encoding: .utf8), "{ damaged")
+        XCTAssertFalse(learner.reloadIfChanged(from: file))
     }
 }

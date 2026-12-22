@@ -638,6 +638,7 @@ private struct LearningPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
+            if !vm.learningMessage.isEmpty { Text(vm.learningMessage).font(.system(size: 12, weight: .medium)) }
             Card(title: "常用句", trailing: vm.habitualSentences.isEmpty ? nil : AnyView(
                 Button("全部清除") { confirmClear = true }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.red)
             )) {
@@ -725,7 +726,8 @@ private struct LearningPage: View {
             Label("學習資料只存在這台 Mac，不會上傳。", systemImage: "lock.fill")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
         }
-        .onAppear { vm.refreshHabits() }
+        .onAppear { vm.reloadHabits() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in vm.reloadHabits() }
         .confirmationDialog("要清除所有常用句嗎？", isPresented: $confirmClear) {
             Button("全部清除", role: .destructive) { vm.clearAllHabitualSentences() }
         } message: {

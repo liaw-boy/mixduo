@@ -114,18 +114,11 @@ public final class CustomPhraseManager: @unchecked Sendable {
     /// Re-reads the file when something else wrote it since our last load or save.
     @discardableResult
     public func reloadIfChanged(from url: URL = CustomPhraseManager.defaultFileURL) -> Bool {
-        guard let date = Self.modificationDate(of: url), date != syncedDate else { return false }
+        guard let date = url.fileModificationDate, date != syncedDate else { return false }
         if loadIfPresent(from: url) { return true }
-        // Damaged: keep a copy, because the next edit saves over it.
-        let copy = url.appendingPathExtension("damaged")
-        try? FileManager.default.removeItem(at: copy)
-        try? FileManager.default.copyItem(at: url, to: copy)
+        url.keepDamagedCopy()
         syncedDate = date
         return false
-    }
-
-    private static func modificationDate(of url: URL) -> Date? {
-        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
     // MARK: - Import
@@ -216,7 +209,7 @@ public final class CustomPhraseManager: @unchecked Sendable {
         try exportedData().write(to: url, options: .atomic)
         // Snippets may hold addresses or other personal text: readable by this user only.
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        syncedDate = Self.modificationDate(of: url)
+        syncedDate = url.fileModificationDate
     }
 
     /// Writes a copy to a place the user chose; never readable by others, not even while writing.
@@ -239,7 +232,7 @@ public final class CustomPhraseManager: @unchecked Sendable {
     }
 
     public func load(from url: URL) throws {
-        let date = Self.modificationDate(of: url)  // before reading, so a write in between is seen next time
+        let date = url.fileModificationDate  // before reading, so a write in between is seen next time
         let data = try Data(contentsOf: url)
         let decoder = JSONDecoder()
         let store = try decoder.decode(PersistedStore.self, from: data)

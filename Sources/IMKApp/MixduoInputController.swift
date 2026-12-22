@@ -17,7 +17,7 @@ public final class MixduoInputController: IMKInputController {
         // Keys are read as Dachen positions, so pin the base layout (users on Dvorak, AZERTY, …).
         (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
         // The Studio runs in another process and may have cleared or edited habits since we last saved.
-        try? engine.habitLearner.load(from: LocalHabitLearner.defaultStorageURL())
+        engine.habitLearner.reloadIfChanged()
         engine.habitLearner.applyEnglishUsage(to: engine.englishTrie)
         engine.customPhraseManager.reloadIfChanged()
         if registeredEnglishRevision != engine.customPhraseManager.englishRevision {
@@ -32,7 +32,7 @@ public final class MixduoInputController: IMKInputController {
     // overwrite what the Studio process just wrote.
     override public func deactivateServer(_ sender: Any!) {
         commitComposition(sender)
-        try? engine.habitLearner.save(to: LocalHabitLearner.defaultStorageURL())
+        try? engine.habitLearner.saveLearning()
         super.deactivateServer(sender)
     }
 
