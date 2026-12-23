@@ -78,7 +78,13 @@ public final class EnglishTrie: @unchecked Sendable {
         var merged = predictInTrie(prefix: prefix, maxCount: maxCount)
         let lowerPrefix = prefix.lowercased()
         if let wordList {
-            merged += wordList.predict(prefix: lowerPrefix, maxCount: maxCount)
+            let listed = wordList.predict(prefix: lowerPrefix, maxCount: maxCount)
+            // Common prefixes: the trie alone fills the result and no list word outscores it, so there is nothing to merge.
+            if usageBoosts.isEmpty, merged.count == maxCount, let lowest = merged.last, let best = listed.first,
+               lowest.frequency >= best.frequency {
+                return merged
+            }
+            merged += listed
         }
         // Boosted words may sit outside the per-node top cache, so pull them in explicitly.
         if !lowerPrefix.isEmpty {
