@@ -300,18 +300,18 @@ public final class StudioViewModel: ObservableObject {
     private func updateCursorOrSelectionBanner() {
         if let range = engine.selectionRange, range.upperBound <= engine.committedChineseSegments.count {
             let marked = engine.committedChineseSegments[range].joined()
-            statusBannerMessage = "🖍️ 圈詞加詞模式：已框選「\(marked)」，按 Shift+Enter 加入個人詞庫（Enter 直接送出）"
+            statusBannerMessage = "圈詞加詞模式：已框選「\(marked)」，按 Shift+Enter 加入個人詞庫（Enter 直接送出）"
         } else if engine.mode == .candidateSelecting, !engine.activeCandidates.isEmpty {
             let idx = engine.selectedCandidateIndex
             let pageIdx = engine.candidatePageIndex + 1
             let totalPages = max(1, engine.totalCandidatePages)
             let pageRel = engine.currentPageSelectedIndex + 1
             let chosen = engine.activeCandidates[idx]
-            statusBannerMessage = "🎯 選字模式（第 \(pageIdx)/\(totalPages) 頁）：目前選取 [\(pageRel). \(chosen)]（按 1~9 選字、Space 換下一頁、Esc 返回組字）"
+            statusBannerMessage = "選字模式（第 \(pageIdx)/\(totalPages) 頁）：目前選取 [\(pageRel). \(chosen)]（按 1~9 選字、Space 換下一頁、Esc 返回組字）"
         } else if !engine.committedChineseSegments.isEmpty {
             let targetIdx = engine.cursorIndex > 0 ? min(engine.cursorIndex - 1, engine.committedChineseSegments.count - 1) : 0
             let targetChar = engine.committedChineseSegments[targetIdx]
-            statusBannerMessage = "⬅️➡️ 組字游標已移至「\(targetChar)」（位置 \(engine.cursorIndex)/\(engine.committedChineseSegments.count)）：按 ↓ 開啟該字選字窗，或按 Shift+←/→ 圈詞加詞。"
+            statusBannerMessage = "組字游標已移至「\(targetChar)」（位置 \(engine.cursorIndex)/\(engine.committedChineseSegments.count)）：按 ↓ 開啟該字選字窗，或按 Shift+←/→ 圈詞加詞。"
         }
     }
 
@@ -332,7 +332,7 @@ public final class StudioViewModel: ObservableObject {
             if let action = engine.addSelectionAsPhrase(), let added = engine.lastAddedCustomPhrase {
                 applyEngineAction(action)
                 persistVocabulary()
-                statusBannerMessage = "✨ 現場圈詞成功！已將「\(added)」加入個人詞庫，下次連打自動優先配詞。"
+                statusBannerMessage = "現場圈詞成功！已將「\(added)」加入個人詞庫，下次連打自動優先配詞。"
             }
         } else if let action = isShiftPressed ? engine.handleRawCommit() : engine.handleEnter() {
             applyEngineAction(action)
@@ -373,7 +373,7 @@ public final class StudioViewModel: ObservableObject {
         )
         hudState = floatingController.state
         let chosen = action.chineseCandidates[index]
-        statusBannerMessage = "✅ 已手動選字：「\(chosen)」（已自動記錄至本機個人習慣學習器）"
+        statusBannerMessage = "已手動選字：「\(chosen)」"
     }
 
     public func moveCandidateSelection(delta: Int) {
@@ -388,7 +388,7 @@ public final class StudioViewModel: ObservableObject {
         hudState = floatingController.state
         let idx = engine.selectedCandidateIndex
         let chosen = action.chineseCandidates[idx]
-        statusBannerMessage = "🎯 選字模式：目前選取 [\(idx + 1). \(chosen)]（可繼續按方向鍵切換，或直接按數字鍵 1~9 選字）"
+        statusBannerMessage = "選字模式：目前選取 [\(idx + 1). \(chosen)]（可繼續按方向鍵切換，或直接按數字鍵 1~9 選字）"
     }
 
     private func applyEngineAction(_ action: EngineAction) {
@@ -400,7 +400,7 @@ public final class StudioViewModel: ObservableObject {
             _ = floatingController.applyCommit(text: text)
             hudState = floatingController.state
             if action.aiReranked {
-                statusBannerMessage = "✨ 已透過 Apple Silicon ANE 語境推論自動完成同音字校正並上屏：「\(text)」"
+                statusBannerMessage = "已依前後文修正同音字並上屏：「\(text)」"
             } else {
                 statusBannerMessage = "已上屏文字：「\(text)」"
             }
@@ -414,7 +414,7 @@ public final class StudioViewModel: ObservableObject {
             )
             hudState = floatingController.state
             if action.aiReranked {
-                statusBannerMessage = "已依前後文修正同音字。"
+                statusBannerMessage = "已依前後文選字。"
             }
         }
     }
@@ -427,7 +427,7 @@ public final class StudioViewModel: ObservableObject {
         for ch in sequence {
             processCharacter(ch)
         }
-        statusBannerMessage = "✨ 情境演示：`vu;3fu/ tj3y94cjo6286ji3` → 「想清楚再回答我」（傳統詞頻第一順位為「在」，AI 依前後文自動校正為「再」）"
+        statusBannerMessage = "情境演示：`vu;3fu/ tj3y94cjo6286ji3` → 「想清楚再回答我」（依前後文，把「ㄗㄞˋ」選成「再」而不是「在」）"
     }
 
     public func runScenarioAISelectDai() {
@@ -436,7 +436,7 @@ public final class StudioViewModel: ObservableObject {
         for ch in sequence {
             processCharacter(ch)
         }
-        statusBannerMessage = "✨ 情境演示：`tj ap6294ul4g3` → 「出門帶鑰匙」（傳統詞頻第一順位為「戴」，AI 依「鑰匙」語境自動校正為「帶」）"
+        statusBannerMessage = !settings.aiCorrection ? "「同音字修正」已關閉，「ㄉㄞˋ」不會依「鑰匙」改選。" : "情境演示：`tj ap6294ul4g3` → 「出門帶鑰匙」（依「鑰匙」，把「ㄉㄞˋ」選成「帶」）"
     }
 
     public func runScenarioEnglishTabCompletion() {
@@ -445,7 +445,7 @@ public final class StudioViewModel: ObservableObject {
             processCharacter(ch)
         }
         processTab()
-        statusBannerMessage = "⇥ 情境演示：輸入 `deve` 即時預測 `development`，按下 `Tab` 一鍵補完並自動補空白！"
+        statusBannerMessage = "情境演示：輸入 `deve` 即時預測 `development`，按下 `Tab` 一鍵補完並自動補空白！"
     }
 
     public func runScenarioSmartNumericDate() {
@@ -459,7 +459,7 @@ public final class StudioViewModel: ObservableObject {
             processCharacter(ch)
         }
         processEnter()
-        statusBannerMessage = "🔢 情境演示：輸入 `5/4` 與 `1930` 自動識別為日期與數值，不會誤變成注音「ㄓㄥˋ」或「ㄅㄞˇ」！"
+        statusBannerMessage = "情境演示：輸入 `5/4` 與 `1930` 自動識別為日期與數值，不會誤變成注音「ㄓㄥˋ」或「ㄅㄞˇ」！"
     }
 
     /// Types `keys` into a cleared sandbox, so example rows can replay real keystrokes.
@@ -474,7 +474,7 @@ public final class StudioViewModel: ObservableObject {
         for ch in "ij3" {
             processCharacter(ch)
         }
-        statusBannerMessage = "🔧 情境演示：雙手打反輸入 `ij3`（先按韻母 ㄛ 再按介母 ㄨ），自動正規化重排為 `ㄨㄛˇ` → 「我」！"
+        statusBannerMessage = "情境演示：雙手打反輸入 `ij3`（先按韻母 ㄛ 再按介母 ㄨ），自動正規化重排為 `ㄨㄛˇ` → 「我」！"
     }
 
     // MARK: - Custom Phrase & Snippet Mutations
@@ -674,12 +674,12 @@ public final class StudioViewModel: ObservableObject {
 
     /// Registers the copied bundle with Text Input Sources so it appears in the input menu without logging out.
     private func registerAndEnableInputSource(at url: URL) -> String {
-        guard TISRegisterInputSource(url as CFURL) == noErr else { return "\n⚠️ 無法自動登錄，請登出後再登入。" }
+        guard TISRegisterInputSource(url as CFURL) == noErr else { return "\n無法自動登錄，請登出後再登入。" }
         // The parent input method must be enabled before its input mode can be.
         if let parent = Self.findInputSource(id: Self.inputMethodID) { TISEnableInputSource(parent) }
         guard let source = Self.findInputSource(), TISEnableInputSource(source) == noErr,
               Self.findInputSource(enabledOnly: true) != nil else {
-            return "\n⚠️ 已登錄，請至「系統設定 > 鍵盤 > 輸入方式」手動加入「Mixduo」。"
+            return "\n已登錄，請至「系統設定 > 鍵盤 > 輸入方式」手動加入「Mixduo」。"
         }
         checkInstallationStatus()
         return "\n已加入選單列輸入法，切換到「Mixduo」即可使用。"
