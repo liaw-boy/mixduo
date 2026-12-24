@@ -60,6 +60,17 @@ final class MixduoSettingsTests: XCTestCase {
         loaded.apply(to: engine, shiftDetector: shift, floatingController: floating)
         XCTAssertTrue(engine.autoPairBrackets)
         XCTAssertFalse(engine.aiReranker.isEnabled)
+        for (keys, on, off) in [("w8 a04a042k7y.3cjo6ru8 ", "他慢慢地走回家", "他慢慢的走回家"),  // one character
+                                ("vu;45j3ej03z03u/4jp4wu6", "向主管反映問題", "向主管反應問題")] {  // a whole word
+            let corrected = DualTrackEngine()
+            engine.reset()
+            for ch in keys {
+                _ = engine.handleInput(char: ch)
+                _ = corrected.handleInput(char: ch)
+            }
+            XCTAssertEqual(corrected.committedChineseSegments.joined(), on)
+            XCTAssertEqual(engine.committedChineseSegments.joined(), off, "switched off: no homophone correction")
+        }
         XCTAssertEqual(shift.policy, .doubleTapRightShift)
         XCTAssertTrue(floating.floatingCompositionBundleIdentifiers.isEmpty)
     }

@@ -348,7 +348,7 @@ private struct GeneralPage: View {
             }
 
             Card(title: "智慧功能") {
-                ToggleRow(title: "AI 選字修正", detail: "依前後文修正同音字，例如「在／再」、「的／得」。只在本機運算", isOn: $vm.settings.aiCorrection)
+                ToggleRow(title: "同音字修正", detail: "依前後文修正「在／再」、「的／得」等同音字，只在本機運算。關閉後仍會依常見詞組組句", isOn: $vm.settings.aiCorrection)
                 ToggleRow(title: "記住常用句", detail: "同一句送出 3 次後，打開頭兩個字就能按 Tab 接完", isOn: $vm.settings.rememberHabitualSentences, last: true)
             }
 
@@ -766,7 +766,7 @@ private struct TryItPage: View {
                 ExampleRow(keys: "284ru8 ␣", result: "大家（數字開頭接聲母，判為中文）") { vm.runScenarioKeys("284ru8 ", note: "數字鍵開頭但構成完整注音，判為中文。") }
                 ExampleRow(keys: "uwu0 ␣", result: "一天（無聲母音節漏按空白）") { vm.runScenarioKeys("uwu0 ", note: "漏按一聲也能斷字。") }
                 ExampleRow(keys: "5/4  1930", result: "數字直接輸出") { vm.runScenarioSmartNumericDate() }
-                ExampleRow(keys: "tj ap6294ul4g3", result: "出門帶鑰匙（AI 選字）", last: true) { vm.runScenarioAISelectDai() }
+                ExampleRow(keys: "tj ap6294ul4g3", result: "出門帶鑰匙（依前後文選字）", last: true) { vm.runScenarioAISelectDai() }
             }
         }
     }

@@ -714,7 +714,8 @@ public final class DualTrackEngine: @unchecked Sendable {
             keys.append(readings[offset..<min(offset + segment.readingCount, readings.count)].joined())
             offset += segment.readingCount
         }
-        let words = HomophoneRefiner.refineWords(segments.map(\.word), keys: keys)  // 權利/權力 …
+        let composed = segments.map(\.word)
+        let words = aiReranker.isEnabled ? HomophoneRefiner.refineWords(composed, keys: keys) : composed  // 權利/權力 …
         var changed = false
         var position = range.lowerBound
         for (segment, word) in zip(segments, words) {
@@ -740,7 +741,7 @@ public final class DualTrackEngine: @unchecked Sendable {
         }
         // Pick 的/得/地, 在/再 … from context; the composer only knows word frequencies.
         let current = Array(committedChineseSegments[range])
-        if current.allSatisfy({ $0.count == 1 }) {
+        if aiReranker.isEnabled, current.allSatisfy({ $0.count == 1 }) {
             let refined = HomophoneRefiner.refine(chars: current, readings: readings,
                                                   leading: chineseContext(before: range.lowerBound),
                                                   trailing: chineseContext(after: range.upperBound))
