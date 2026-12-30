@@ -298,6 +298,13 @@ public final class StudioViewModel: ObservableObject {
         refreshTelemetry()
     }
 
+    /// An Option symbol (≠); false when the sentence does not take it.
+    func processSymbol(_ text: String) -> Bool {
+        guard let action = engine.insertSymbol(text) else { return false }
+        applyEngineAction(action)
+        return true
+    }
+
     public func processLeftArrow(isShiftPressed: Bool = false) {
         if let action = engine.handleLeftArrow(isShiftPressed: isShiftPressed) {
             applyEngineAction(action)
@@ -835,7 +842,13 @@ final class SandboxInteractiveNSView: NSView {
         // Option + 1..9 直接選取當前頁第 1..9 個同音候選字
         if isOption, let pageRelIdx = Self.optionNumberRankMap[event.keyCode] {
             let globalIdx = vm.engine.candidatePageIndex * DualTrackEngine.candidatePageSize + pageRelIdx
-            vm.selectCandidate(at: globalIdx)
+            if vm.engine.activeCandidates.indices.contains(globalIdx) {
+                vm.selectCandidate(at: globalIdx)
+                needsDisplay = true
+                return
+            }
+        }
+        if isOption, let symbol = event.characters, vm.processSymbol(symbol) {
             needsDisplay = true
             return
         }
@@ -860,6 +873,8 @@ final class SandboxInteractiveNSView: NSView {
         default:
             if event.keyCode == 50 && isShift {
                 vm.processCharacter("~", isShiftPressed: true, isCtrlPressed: isCtrl)
+            } else if isShift, !isCtrl, let ch = event.characters?.first, ch.isASCII, ch.isPunctuation || ch.isSymbol {
+                vm.processCharacter(ch, isShiftPressed: true)  // > and not the . of the key map, as the input method gets it
             } else if let mapped = Self.hardwareDaQianKeyMap[event.keyCode] {
                 vm.processCharacter(mapped, isShiftPressed: isShift, isCtrlPressed: isCtrl)
             } else if let ch = event.characters?.first {

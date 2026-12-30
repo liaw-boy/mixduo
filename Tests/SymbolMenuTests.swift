@@ -108,8 +108,75 @@ final class SymbolMenuTests: XCTestCase {
             XCTAssertEqual(engine.activeCandidates.prefix(2), [symbol, keys], keys)
             type("2", into: engine)
             XCTAssertEqual(engine.committedChineseSegments, [keys])
+
+            let sentence = DualTrackEngine()
+            type("ji3" + (keys == "(c)" ? "(r)" : keys), into: sentence)
+            _ = sentence.handleDownArrow()
+            type("2", into: sentence)
+            XCTAssertEqual(sentence.committedChineseSegments, ["我", keys == "(c)" ? "(r)" : keys], "the word before it stays")
         }
         XCTAssertTrue(PunctuationAndSymbolTable.variants(of: "1/2")?.contains("½") == true)
+    }
+
+    func testDownThenEnterOnASymbolKeepsTheWordBeforeIt() {
+        for (keys, moves) in [("ji3->", 1), ("ji3...", 1), ("ji3...", 0)] {
+            let engine = DualTrackEngine()
+            type(keys, into: engine)
+            _ = engine.handleDownArrow()
+            for _ in 0..<moves { _ = engine.handleDownArrow() }
+            _ = engine.handleEnter()
+            XCTAssertEqual(engine.committedChineseSegments.first, "我", keys)
+            XCTAssertEqual(engine.committedChineseSegments.count, 2, keys)
+        }
+    }
+
+    func testOptionNumberAfterASymbolDoesNotReplaceIt() {
+        let engine = DualTrackEngine()
+        type("ji3->", into: engine)
+        XCTAssertNil(engine.selectCandidateInCurrentPage(1))
+        XCTAssertEqual(engine.committedChineseSegments, ["我", "→"])
+        _ = engine.handleBackspace()
+        XCTAssertNotNil(engine.insertSymbol("≠"))
+        XCTAssertNil(engine.selectCandidateInCurrentPage(1))
+        XCTAssertEqual(engine.committedChineseSegments, ["我", "≠"])
+    }
+
+    func testKeysRightAfterANumberStay() {
+        for keys in ["1.5->", "12:30...", "3...", "ji31.5->", "ji33..."] {
+            XCTAssertEqual(composed(keys), composed(keys) { $0.symbolShortcuts = false }, keys)
+        }
+        XCTAssertEqual(composed("ji325 ->"), "我25→", "a space ended the number")
+        XCTAssertEqual(composed("ji33 ->"), "我3→", "tone keys only")
+    }
+
+    func testSixDotsAreOneEllipsis() {
+        XCTAssertEqual(composed("ji3......"), "我……")
+        XCTAssertEqual(composed("ji3...ji3..."), "我……我……")
+    }
+
+    @MainActor
+    func testThePracticePageTypesSymbolsLikeTheInputMethod() throws {
+        let suite = "mixduo-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(suite).json")
+        let studio = StudioViewModel(habitsURL: file, defaults: defaults)
+        let view = SandboxInteractiveNSView()
+        view.viewModel = studio
+        func press(_ characters: String, _ plain: String, code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
+            view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: plain, isARepeat: false, keyCode: code
+            )))
+        }
+        try press("j", "j", code: 38)
+        try press("i", "i", code: 34)
+        try press("3", "3", code: 20)
+        try press("-", "-", code: 27)
+        try press(">", ">", code: 47, .shift)
+        try press("≠", "=", code: 24, .option)
+        try press("™", "2", code: 19, .option)
+        XCTAssertEqual(studio.engine.committedChineseSegments, ["我", "→", "≠", "™"])
     }
 
     func testBackspaceAfterATypedSymbolRemovesAllOfIt() {

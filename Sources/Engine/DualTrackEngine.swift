@@ -524,7 +524,8 @@ public final class DualTrackEngine: @unchecked Sendable {
             if candidate.count == 1, let prevWord { habitLearner.recordContextPick(previous: prevWord, reading: reading, candidate: candidate) }
         }
         if !committedChineseSegments.isEmpty && idx >= 0 && idx < committedChineseSegments.count {
-            if candidate.count > 1 && (idx + 1) >= candidate.count {
+            // Only a phrase replaces the characters before it; a symbol (→ back to ->) has no reading and is one segment.
+            if !reading.isEmpty && candidate.count > 1 && (idx + 1) >= candidate.count {
                 let startIdx = idx + 1 - candidate.count
                 // Also remember the whole phrase under its full reading so sentence composition prefers it next time.
                 if idx < committedReadings.count, !committedReadings[startIdx...idx].contains(where: \.isEmpty) {
@@ -1328,6 +1329,9 @@ public final class DualTrackEngine: @unchecked Sendable {
            let symbol = PunctuationAndSymbolTable.typedSymbols[first + keys] {
             return (symbol, true)
         }
+        // Right after a number the keys stay (1.5->), unless a space ended it (25 ->).
+        if committedChineseSegments.indices.contains(cursorIndex - 1), spaceEndedNumberIndex != cursorIndex - 1,
+           let last = committedChineseSegments[cursorIndex - 1].last, last.isASCII, last.isNumber { return nil }
         return PunctuationAndSymbolTable.typedSymbols[keys].map { ($0, false) }
     }
 
@@ -1336,6 +1340,7 @@ public final class DualTrackEngine: @unchecked Sendable {
         guard mode == .bilingual, rawInputBuffer.isEmpty, !committedChineseSegments.isEmpty, text.count == 1,
               let symbol = text.first, !symbol.isASCII, symbol.isSymbol || symbol.isPunctuation || symbol.isLetter else { return nil }
         insertSegmentAtCursor(text: text, reading: "")
+        activeCandidates = []  // they belong to the character before it
         return buildCompositionAction()
     }
 
@@ -1410,9 +1415,10 @@ public final class DualTrackEngine: @unchecked Sendable {
             currentSyllable = ""
             if typed.replacesPunctuation {
                 committedChineseSegments[cursorIndex - 1] = typed.symbol
-            } else {
+            } else if !(typed.symbol == "……" && cursorIndex > 0 && committedChineseSegments[cursorIndex - 1] == "……") {  // six dots are one ……
                 insertSegmentAtCursor(text: typed.symbol, reading: "")
             }
+            activeCandidates = []  // they belong to the character before it
             startRun()
             return buildCompositionAction()
         }
@@ -1730,6 +1736,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                 if cursorIndex == committedChineseSegments.count,
                    rawInputBuffer.range(of: "^[0-9]+([.,:/-][0-9]+)*$", options: .regularExpression) != nil {
                     insertSegmentAtCursor(text: rawInputBuffer, reading: "", markManual: true)
+                    spaceEndedNumberIndex = cursorIndex - 1
                     rawInputBuffer = ""
                     currentSyllable = ""
                     return buildCompositionAction()

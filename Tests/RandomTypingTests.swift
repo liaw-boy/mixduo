@@ -47,6 +47,19 @@ final class RandomTypingTests: XCTestCase {
                     for key in step { _ = engine.handleInput(char: key, isShiftPressed: key.isUppercase || "<>?~(".contains(key)) }
                 }
                 typed.append(step)
+                // Picking another form of a symbol changes that segment only.
+                if step == "<down>", engine.mode == .candidateSelecting, let target = engine.selectingTargetIndex,
+                   engine.committedReadings.indices.contains(target), engine.committedReadings[target].isEmpty,
+                   PunctuationAndSymbolTable.variants(of: engine.committedChineseSegments[target]) != nil {
+                    var expected = engine.committedChineseSegments
+                    let pick = Int.random(in: 0..<min(3, engine.activeCandidates.count), using: &random)
+                    expected[target] = engine.activeCandidates[pick]
+                    _ = engine.selectCandidateInCurrentPage(pick)
+                    typed.append("<pick \(pick)>")
+                    guard engine.committedChineseSegments == expected else {
+                        return XCTFail("seed \(seed) round \(round): \(typed) -> \(engine.committedChineseSegments), not \(expected)")
+                    }
+                }
                 let segments = engine.committedChineseSegments
                 let consistent = (0...segments.count).contains(engine.cursorIndex)
                     && !segments.contains("")
