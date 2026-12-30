@@ -110,18 +110,17 @@ public struct FloatingCandidateHUDView: View {
 
     @ViewBuilder private var candidateList: some View {
         ForEach(currentPageSlice, id: \.globalIndex) { item in
-            Button {
-                onSelectCandidate?(item.globalIndex, item.text)
-            } label: {
-                CandidateCell(
-                    key: state.style.keyLabel(at: item.pageRelIndex),
-                    text: item.text,
-                    isSelected: item.globalIndex == state.selectedCandidateIndex,
-                    fillsRow: state.style.layout == .vertical,
-                    scale: state.style.textSize.scale
-                )
-            }
-            .buttonStyle(.plain)
+            CandidateCell(
+                key: state.style.keyLabel(at: item.pageRelIndex),
+                text: item.text,
+                isSelected: item.globalIndex == state.selectedCandidateIndex,
+                fillsRow: state.style.layout == .vertical,
+                scale: state.style.textSize.scale
+            )
+            .onTapGesture { onSelectCandidate?(item.globalIndex, item.text) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onSelectCandidate?(item.globalIndex, item.text) }
         }
 
         if let hint {
@@ -202,6 +201,7 @@ public final class FloatingCandidatePanel: NSPanel {
         self.backgroundColor = .clear
         self.isOpaque = false
         self.hasShadow = false
+        self.hidesOnDeactivate = false  // only `hide` may take it away, or `isVisible` there is wrong
         self.ignoresMouseEvents = true
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         self.contentView = hostingView
