@@ -9,6 +9,7 @@ public final class MixduoInputController: IMKInputController {
     public let floatingController = FloatingCandidateController()
     private var settings = MixduoSettings.load()
     private var registeredEnglishRevision: Int?
+    private var wasListedEnglish = false
 
     // Vocabulary and habits are shared process-wide objects; only this engine's trie and settings need refreshing.
     override public func activateServer(_ sender: Any!) {
@@ -26,6 +27,12 @@ public final class MixduoInputController: IMKInputController {
         }
         settings = MixduoSettings.load()
         settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
+        // Every text client has its own controller, so the app's mode is applied each time one becomes active.
+        let bundleID = (sender as? IMKTextInput)?.bundleIdentifier()
+        if let english = AppInputMode.startsInEnglish(bundleID: bundleID, settings: settings, wasListed: wasListedEnglish) {
+            engine.setPureEnglishMode(english)
+        }
+        wasListedEnglish = settings.englishApps.contains(bundleID ?? "")
     }
 
     // Persist learning so it survives restarts. Phrases are saved when added: saving them here would
@@ -58,6 +65,7 @@ public final class MixduoInputController: IMKInputController {
     private func toggleMode(client: IMKTextInput?, bundleId: String?) {
         commitComposition(client)
         engine.togglePureEnglishMode()
+        AppInputMode.remember(english: engine.mode == .pureEnglish, bundleID: bundleId, settings: settings)
         showModeIndicator(on: client)
     }
 

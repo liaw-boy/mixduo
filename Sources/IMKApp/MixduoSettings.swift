@@ -22,6 +22,10 @@ public struct MixduoSettings: Codable, Equatable {
     public var autoCheckUpdates = true
     public var candidateTextSize: CandidateTextSize = .standard
     public var candidateLayout: CandidateLayout = .horizontal
+    /// Go back to the mode last chosen in each app (`AppInputMode`).
+    public var rememberModePerApp = false
+    /// Bundle identifiers of apps that start in pure English.
+    public var englishApps: [String] = []
 
     public init() {}
 
@@ -50,6 +54,9 @@ public struct MixduoSettings: Codable, Equatable {
         read(.autoCheckUpdates, &autoCheckUpdates)
         read(.candidateTextSize, &candidateTextSize)
         read(.candidateLayout, &candidateLayout)
+        read(.rememberModePerApp, &rememberModePerApp)
+        read(.englishApps, &englishApps)
+        englishApps = AppInputMode.cleaned(englishApps)
     }
 
     /// Update feed from Info.plist (`MixduoUpdateFeedURL`), kept out of code so forks can point elsewhere.
@@ -83,6 +90,7 @@ public struct MixduoSettings: Codable, Equatable {
 
     public func save(to defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.defaultsKey) }
+        if !rememberModePerApp { defaults.removeObject(forKey: AppInputMode.defaultsKey) }  // switched off: keep no list of apps
     }
 
     /// Changes one setting outside the settings window, starting from what is saved now.

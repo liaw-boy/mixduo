@@ -155,6 +155,12 @@ public final class DualTrackEngine: @unchecked Sendable {
         }
     }
 
+    /// Starts an app in a given mode. Does nothing while something is being composed.
+    public func setPureEnglishMode(_ on: Bool) {
+        guard rawInputBuffer.isEmpty, committedChineseSegments.isEmpty, on != (mode == .pureEnglish) else { return }
+        togglePureEnglishMode()
+    }
+
     public func reset() {
         spaceEndedNumberIndex = nil
         digitRunWords.removeAll()
