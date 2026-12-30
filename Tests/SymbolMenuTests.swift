@@ -88,7 +88,9 @@ final class SymbolMenuTests: XCTestCase {
     func testKeysThatMeanSomethingElseStayWhatTheyWere() {
         XCTAssertEqual(composed("ji3<-6"), "我，而")
         XCTAssertEqual(composed("ji3(c)"), "我（c)", "option (c) in a Chinese sentence is no copyright sign")
-        XCTAssertEqual(composed("ptr->x"), "ptr->x")
+        for keys in ["ptr->x", "git->x", "list=>x", "Kevin->", "ji3hello->"] {
+            XCTAssertEqual(composed(keys), composed(keys) { $0.symbolShortcuts = false }, keys)
+        }
         XCTAssertEqual(composed("5->"), "5->")
         XCTAssertEqual(composed("--help"), "--help")
         XCTAssertEqual(composed("...") { $0.halfWidthPunctuation = true }, "...")
