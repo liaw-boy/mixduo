@@ -217,13 +217,13 @@ public final class FloatingCandidatePanel: NSPanel {
         let screens = NSScreen.screens.map { CandidatePanelPlacement.Screen(frame: $0.frame, visible: $0.visibleFrame) }
         let target = CandidatePanelPlacement.frame(size: hostingView.fittingSize, caret: caret, current: current, screens: screens)
         setFrame(target, display: true)
-        ignoresMouseEvents = state.chineseCandidates.isEmpty
+        if ignoresMouseEvents != state.chineseCandidates.isEmpty { ignoresMouseEvents.toggle() }
         orderFrontRegardless()
     }
 
     /// Hides the window if `owner` is the one showing it or that one is gone; nil hides it whoever that is.
     public func hide(owner: AnyObject? = nil) {
-        guard owner == nil || self.owner == nil || owner === self.owner else { return }
+        guard isVisible, owner == nil || self.owner == nil || owner === self.owner else { return }  // runs on every key typed
         ignoresMouseEvents = true
         orderOut(nil)
     }

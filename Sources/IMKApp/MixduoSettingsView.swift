@@ -439,7 +439,7 @@ private struct EnglishAppsRow: View {
     }
 
     private static func name(of id: String) -> String {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return FileManager.default.displayName(atPath: url.path) }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return url.deletingPathExtension().lastPathComponent }
         return AppInputMode.suggestions.first { $0.bundleID == id }?.name ?? "未安裝的 App"
     }
 }
