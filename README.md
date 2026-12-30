@@ -1,20 +1,31 @@
-# Mixduo 混注打英
+<p align="center">
+  <img src="docs/images/icon.png" width="128" alt="Mixduo 圖示">
+</p>
 
-**中英混打注音輸入法（macOS）**：打注音和英文不用切換輸入法。
+<h1 align="center">Mixduo 混注打英</h1>
 
-給習慣華碩智慧輸入法、受不了在 macOS 上一直按 Caps Lock 切換中英的人。
+<p align="center">
+  macOS 的中英混打注音輸入法：打注音和英文不用切換輸入法。<br>
+  給習慣華碩智慧輸入法、不想一直按 Caps Lock 切換中英的人。
+</p>
 
-*Mixduo is a Bopomofo (Zhuyin) input method for macOS that lets you type Traditional Chinese and English without switching. It runs entirely on your Mac. Requires macOS 13 or later; not released yet, so build it from source. The interface is in Traditional Chinese.*
+<p align="center">
+  <a href="#安裝">安裝</a> ·
+  <a href="#功能">功能</a> ·
+  <a href="docs/USER_MANUAL.md">完整說明書</a> ·
+  <a href="#更新與回到舊版">更新與回到舊版</a> ·
+  <a href="README.en.md">English</a>
+</p>
 
-<img src="docs/images/try.png" alt="Mixduo 設定視窗的「試打」頁：不切換輸入法打出「我用 iPhone 拍照」，下方選字窗列出「拍照」與同音的單字" width="618">
-
-需求：macOS 13 以上。
+<p align="center">
+  <img src="docs/images/try.png" alt="Mixduo 設定視窗的「試打」頁：不切換輸入法打出「我用 iPhone 拍照」，下方選字窗列出「拍照」與同音的單字" width="618">
+</p>
 
 > **尚未發佈正式版本。** 目前沒有可下載的安裝檔，請先[從原始碼建置](#安裝)。
 
 ## 安裝
 
-目前要自己建置，需要 Swift 5.9 以上（Xcode 15+）。
+需求：macOS 13 以上。目前要自己建置，需要 Swift 5.9 以上（Xcode 15+）。
 
 > **macOS 27 不會載入 ad-hoc 簽章的輸入法**，建置時要用你自己的開發憑證簽章（在 Xcode 登入 Apple ID 後可以建立）。請依系統版本選下面其中一種指令。
 
@@ -43,8 +54,6 @@
 
 想先試試看，不用安裝也能在設定視窗的「試打」頁直接打字。
 
-Mixduo 每天最多檢查一次 GitHub 上有沒有新版本（可在「關於」頁關閉），有新版會在設定視窗與選單列提示下載，不會自動安裝。
-
 ## 功能
 
 - **中英混打，免切換**：依按鍵自動判斷中文或英文；打 `deve` 按 `Tab` 補完成 `development`。
@@ -62,9 +71,32 @@ Mixduo 每天最多檢查一次 GitHub 上有沒有新版本（可在「關於�
 - **Enter 一律送出**：注音還沒打完就按 `Enter`，殘留的注音會丟掉，不會變成英文字母；英文與數字照常送出。
 - **Shift 切換純英文**：可選單擊任一 Shift（華碩習慣）或雙擊右 Shift；切換時游標旁會短暫顯示目前是中文或英文。
 
+## 設定
+
+打開 `Mixduo.app` 就是設定視窗，分成五頁：一般、詞彙、學習、試打、關於。
+
+<p align="center">
+  <img src="docs/images/studio_settings.jpg" alt="Mixduo 設定視窗的「一般」頁：選擇用單擊任一 Shift 或雙擊右 Shift 切換純英文，下方是自動加空白、數字與日期直接輸出、修正打反的注音等開關" width="618">
+</p>
+
+所有按鍵與標點的打法見[完整說明書](docs/USER_MANUAL.md)。
+
+## 更新與回到舊版
+
+- 還沒有正式版本，所以更新就是 `git pull` 後重新建置。已經裝過時，「一般」頁不會再出現「安裝」按鈕：先把 `~/Library/Input Methods/` 裡的 `Mixduo.app` 移到垃圾桶，再打開新建置的 `dist/Mixduo.app` 按「安裝」。
+- 有正式版之後，Mixduo 每天最多檢查一次 GitHub 上有沒有新版本（可在「關於」頁關閉），在設定視窗與選單列提示下載，不會自動安裝。
+- 每一次修改都在 [commit 紀錄](https://github.com/liaw-boy/mixduo/commits/main)。要回到之前的狀態，用 `git log --oneline` 找到那一筆，執行 `git checkout 編號` 後照上面的方式重新建置與安裝；`git checkout main` 回到最新。
+- 自訂詞彙可以先在「詞彙」頁匯出備份。想連學習資料一起留，複製 `~/Library/Application Support/Mixduo/`。
+
 ## 隱私
 
 打字內容、自訂詞彙與學習資料都只存在你的 Mac（`~/Library/Application Support/Mixduo/`）。唯一的網路連線是向 GitHub 查詢最新版本號，不會傳送任何輸入內容。學習資料只留必要的：尚未升格的常用句候補 14 天過期、最多 200 句，選字與英文用字計數有上限，資料檔權限僅限本人讀寫；可在「學習」頁個別清除。
+
+## 已知限制
+
+- 只支援大千鍵盤排列（Apple 注音的「標準」配置）。
+- macOS 27 不會載入 ad-hoc 簽章的輸入法，要用自己的開發憑證建置。
+- 中英文是依按鍵判斷的，仍可能判斷錯；按 `Shift + 空白` 可以照原樣送出。
 
 ## 開發
 
