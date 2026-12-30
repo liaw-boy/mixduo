@@ -20,7 +20,7 @@ final class AppInputModeTests: XCTestCase {
     }
 
     private func toggle(_ id: String?, english: Bool) {
-        AppInputMode.remember(english: english, bundleID: id, settings: settings, defaults: defaults)
+        AppInputMode.remember(english: english, bundleID: id, defaults: defaults)
     }
 
     func testOffByDefaultStoresAndChangesNothing() {
@@ -32,6 +32,7 @@ final class AppInputModeTests: XCTestCase {
 
     func testRemembersTheLastChoiceOfEachApp() {
         settings.rememberModePerApp = true
+        settings.save(to: defaults)
         toggle("com.example.editor", english: true)
         toggle("com.example.chat", english: true)
         toggle("com.example.chat", english: false)
@@ -47,6 +48,7 @@ final class AppInputModeTests: XCTestCase {
         XCTAssertEqual(start("com.example.terminal"), true)
         XCTAssertNil(start("com.example.terminal", wasListed: true))
         settings.rememberModePerApp = true
+        settings.save(to: defaults)
         toggle("com.example.terminal", english: false)
         XCTAssertEqual(start("com.example.terminal"), false, "the user's own choice beats the list")
     }
@@ -59,6 +61,7 @@ final class AppInputModeTests: XCTestCase {
         XCTAssertNotNil(defaults.object(forKey: AppInputMode.defaultsKey))
         settings.rememberModePerApp = false
         settings.save(to: defaults)
+        toggle("com.example.editor", english: true)  // a client still holding the older settings
         XCTAssertNil(defaults.object(forKey: AppInputMode.defaultsKey))
     }
 

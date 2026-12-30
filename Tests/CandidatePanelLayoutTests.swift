@@ -43,6 +43,9 @@ final class CandidatePanelLayoutTests: XCTestCase {
     }
 
     func testNoCaretKeepsThePosition() {
+        let unplaced = CandidatePanelPlacement.frame(size: size, caret: nil, current: nil, screens: [main, left])
+        XCTAssertEqual(unplaced.midX, main.visible.midX, accuracy: 1)
+        XCTAssertTrue(main.visible.contains(unplaced))
         let frame = CandidatePanelPlacement.frame(size: size, caret: nil, current: CGPoint(x: 300, y: 300), screens: [main])
         XCTAssertEqual(frame.origin, CGPoint(x: 300, y: 300))
     }

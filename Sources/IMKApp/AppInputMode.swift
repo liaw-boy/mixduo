@@ -14,8 +14,9 @@ enum AppInputMode {
     }
 
     /// Call only when the user switches: a mode set by `startsInEnglish` is not a choice to remember.
-    static func remember(english: Bool, bundleID: String?, settings: MixduoSettings, defaults: UserDefaults = .standard) {
-        guard settings.rememberModePerApp, let bundleID = bundleID.flatMap(validBundleID) else { return }
+    /// Reads the saved setting, not a controller's older copy: switching it off must leave no list of apps behind.
+    static func remember(english: Bool, bundleID: String?, defaults: UserDefaults = .standard) {
+        guard MixduoSettings.load(from: defaults).rememberModePerApp, let bundleID = bundleID.flatMap(validBundleID) else { return }
         var modes = defaults.dictionary(forKey: defaultsKey) ?? [:]
         modes[bundleID] = english
         defaults.set(modes, forKey: defaultsKey)

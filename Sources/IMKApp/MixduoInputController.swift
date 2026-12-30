@@ -65,7 +65,7 @@ public final class MixduoInputController: IMKInputController {
     private func toggleMode(client: IMKTextInput?, bundleId: String?) {
         commitComposition(client)
         engine.togglePureEnglishMode()
-        AppInputMode.remember(english: engine.mode == .pureEnglish, bundleID: bundleId, settings: settings)
+        AppInputMode.remember(english: engine.mode == .pureEnglish, bundleID: bundleId)
         showModeIndicator(on: client)
     }
 
@@ -338,7 +338,8 @@ public final class MixduoInputController: IMKInputController {
             client.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)
             MainActor.assumeIsolated {
                 FloatingCandidatePanel.shared.show(state, at: lineRect == .zero ? nil : lineRect, owner: self) { [weak self] index, text in
-                    self?.candidateClicked(at: index, text: text)
+                    guard let self else { return FloatingCandidatePanel.shared.hide() }
+                    self.candidateClicked(at: index, text: text)
                 }
             }
         } else {

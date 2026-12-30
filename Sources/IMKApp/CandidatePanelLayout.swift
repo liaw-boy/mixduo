@@ -37,9 +37,12 @@ public struct CandidateStyle: Equatable, Sendable {
 enum CandidatePanelPlacement {
     struct Screen { let frame: CGRect, visible: CGRect }
 
-    /// `caret` is the line rectangle the client reported; nil (or not finite) keeps `current` where it is.
-    static func frame(size: CGSize, caret: CGRect?, current: CGPoint, screens: [Screen], margin: CGFloat = 4) -> CGRect {
+    /// `caret` is the line rectangle the client reported; nil (or not finite) keeps `current` where it is,
+    /// or without one uses the bottom centre of the first screen.
+    static func frame(size: CGSize, caret: CGRect?, current: CGPoint?, screens: [Screen], margin: CGFloat = 4) -> CGRect {
         let caret = caret.flatMap { [$0.minX, $0.minY, $0.height].allSatisfy(\.isFinite) ? $0 : nil }
+        let fallback = screens.first.map { CGPoint(x: $0.visible.midX - size.width / 2, y: $0.visible.minY + 80) } ?? .zero
+        let current = current ?? fallback
         let anchor = caret?.origin ?? current
         guard let visible = screen(for: anchor, in: screens)?.visible else { return CGRect(origin: anchor, size: size) }
 

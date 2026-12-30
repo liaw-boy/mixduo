@@ -210,19 +210,20 @@ public final class FloatingCandidatePanel: NSPanel {
     /// Shows `state` below `caret`. The window is exactly as large as what is drawn, and takes clicks only while
     /// it lists candidates, so it never covers the app with an area that looks empty.
     public func show(_ state: FloatingCandidateState, at caret: NSRect?, owner: AnyObject, onSelect: @escaping (Int, String) -> Void) {
+        // An app that reports no caret must not get the window where another app last had it.
+        let current = owner === self.owner ? frame.origin : nil
         self.owner = owner
         hostingView.rootView = FloatingCandidateHUDView(state: state, onSelectCandidate: onSelect)
         let screens = NSScreen.screens.map { CandidatePanelPlacement.Screen(frame: $0.frame, visible: $0.visibleFrame) }
-        let target = CandidatePanelPlacement.frame(size: hostingView.fittingSize, caret: caret, current: frame.origin, screens: screens)
+        let target = CandidatePanelPlacement.frame(size: hostingView.fittingSize, caret: caret, current: current, screens: screens)
         setFrame(target, display: true)
         ignoresMouseEvents = state.chineseCandidates.isEmpty
         orderFrontRegardless()
     }
 
-    /// Hides the window if `owner` is the one showing it; nil hides it whoever that is.
+    /// Hides the window if `owner` is the one showing it or that one is gone; nil hides it whoever that is.
     public func hide(owner: AnyObject? = nil) {
-        guard owner == nil || owner === self.owner else { return }
-        self.owner = nil
+        guard owner == nil || self.owner == nil || owner === self.owner else { return }
         ignoresMouseEvents = true
         orderOut(nil)
     }
