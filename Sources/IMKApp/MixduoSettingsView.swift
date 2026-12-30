@@ -328,8 +328,12 @@ private struct GeneralPage: View {
                     }
                 }
                 ToggleRow(title: "Caps Lock 切換中英", detail: "開啟後 Caps Lock 不再用來鎖定大寫", isOn: $vm.settings.toggleOnCapsLock)
-                ToggleRow(title: "Control + 空白鍵 切換中英", detail: "與 macOS 預設的輸入法切換快捷鍵相同時，需先在系統設定停用", isOn: $vm.settings.toggleOnControlSpace, last: true)
+                ToggleRow(title: "Control + 空白鍵 切換中英", detail: "與 macOS 預設的輸入法切換快捷鍵相同時，需先在系統設定停用", isOn: $vm.settings.toggleOnControlSpace)
+                ToggleRow(title: "記住每個 App 的中英模式", detail: "切回某個 App 時，恢復你上次在那裡選的模式。只記 App 代號與模式，關閉後清除", isOn: $vm.settings.rememberModePerApp)
+                EnglishAppsRow(vm: vm)
             }
+
+            CandidateWindowCard(settings: $vm.settings)
 
             Card(title: "打字") {
                 ToggleRow(title: "英文單字後自動加空白", detail: "按 Tab 補完英文後補一個空白", isOn: $vm.settings.autoSpaceAfterEnglish)
@@ -339,7 +343,9 @@ private struct GeneralPage: View {
                 ToggleRow(title: "單獨的 i 視為英文", detail: "打 i 加空白時輸出英文 I", isOn: $vm.settings.singleIAsEnglish)
                 ToggleRow(title: "自動補齊成對括號", detail: "打「（」時自動補上「）」", isOn: $vm.settings.autoPairBrackets)
                 ToggleRow(title: "空白鍵選字", detail: "注音打完後按空白開啟候選字，同 macOS 注音；關閉時空白鍵送出整段", isOn: $vm.settings.spaceOpensCandidates)
-                ToggleRow(title: "asdfghjkl 選字", detail: "候選字窗開啟時，可用 a～l 代替 1～9 選字", isOn: $vm.settings.homeRowSelectionKeys)
+                ToggleRow(title: "asdfghjkl 選字", detail: "候選字窗改標 asdfghjkl，按這些鍵選字；1～9 仍然可用", isOn: $vm.settings.homeRowSelectionKeys)
+                ToggleRow(title: "半形標點", detail: "逗號、句號、問號、驚嘆號、冒號、分號與括號改用半形；頓號與引號不變", isOn: $vm.settings.halfWidthPunctuation)
+                ToggleRow(title: "輸出簡體中文", detail: "送出時才轉成簡體；候選字、詞彙與學習仍是繁體。也可以從輸入法選單切換", isOn: $vm.settings.simplifiedOutput)
                 ToggleRow(title: "工程師詞庫", detail: "加入 k8s、kubectl、nginx 等技術詞彙", isOn: $vm.settings.enableDeveloperTerms, last: true)
             }
 
@@ -353,6 +359,88 @@ private struct GeneralPage: View {
             }
         }
         .onAppear { vm.checkInstallationStatus() }
+    }
+}
+
+private struct CandidateWindowCard: View {
+    @Binding var settings: MixduoSettings
+
+    var body: some View {
+        Card(title: "候選字窗") {
+            CardRow {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("文字大小").font(.system(size: 13, weight: .medium))
+                    HStack(spacing: 10) {
+                        sizeTile(.small, "小", "佔用較少畫面")
+                        sizeTile(.standard, "標準", "預設")
+                        sizeTile(.large, "大", "看得更清楚")
+                    }
+                }
+            }
+            CardRow(showDivider: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("排列方向").font(.system(size: 13, weight: .medium))
+                    HStack(spacing: 10) {
+                        layoutTile(.horizontal, "橫排", "候選字排成一列")
+                        layoutTile(.vertical, "直排", "一行一個，適合長詞")
+                    }
+                }
+            }
+        }
+    }
+
+    private func sizeTile(_ size: CandidateTextSize, _ title: String, _ detail: String) -> some View {
+        ChoiceTile(title: title, detail: detail, isSelected: settings.candidateTextSize == size) { settings.candidateTextSize = size }
+    }
+
+    private func layoutTile(_ layout: CandidateLayout, _ title: String, _ detail: String) -> some View {
+        ChoiceTile(title: title, detail: detail, isSelected: settings.candidateLayout == layout) { settings.candidateLayout = layout }
+    }
+}
+
+private struct EnglishAppsRow: View {
+    @ObservedObject var vm: StudioViewModel
+
+    private var suggestions: [(name: String, bundleID: String)] {
+        AppInputMode.suggestions.filter { !vm.settings.englishApps.contains($0.bundleID) }
+    }
+
+    var body: some View {
+        CardRow(showDivider: false) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("一開始就用純英文的 App").font(.system(size: 13, weight: .medium))
+                        Text("在這些 App 打字時先用純英文，仍可隨時切換").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Menu("加入") {
+                        ForEach(suggestions, id: \.bundleID) { app in
+                            Button(app.name) { vm.addEnglishApp(app.bundleID) }
+                        }
+                        if !suggestions.isEmpty { Divider() }
+                        Button("選擇 App…") { vm.chooseEnglishApp() }
+                    }
+                    .fixedSize()
+                }
+                ForEach(vm.settings.englishApps, id: \.self) { id in
+                    HStack {
+                        Text(Self.name(of: id)).font(.system(size: 13))
+                        Text(id).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                        DeleteButton { vm.settings.englishApps.removeAll { $0 == id } }
+                    }
+                }
+                if !vm.englishAppMessage.isEmpty {
+                    Text(vm.englishAppMessage).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private static func name(of id: String) -> String {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return FileManager.default.displayName(atPath: url.path) }
+        return AppInputMode.suggestions.first { $0.bundleID == id }?.name ?? "未安裝的 App"
     }
 }
 

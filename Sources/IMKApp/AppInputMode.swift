@@ -21,6 +21,11 @@ enum AppInputMode {
         defaults.set(modes, forKey: defaultsKey)
     }
 
+    static func forget(bundleID: String, defaults: UserDefaults = .standard) {
+        guard var modes = defaults.dictionary(forKey: defaultsKey), modes.removeValue(forKey: bundleID) != nil else { return }
+        defaults.set(modes, forKey: defaultsKey)
+    }
+
     static func validBundleID(_ text: String) -> String? {
         let id = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let allowed = id.unicodeScalars.allSatisfy { $0.isASCII && ($0.properties.isAlphabetic || ("0"..."9").contains($0) || "-_.".unicodeScalars.contains($0)) }

@@ -61,6 +61,29 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// Why the last chosen app could not be added.
+    @Published var englishAppMessage = ""
+
+    func addEnglishApp(_ bundleID: String?) {
+        let id = bundleID.flatMap(AppInputMode.validBundleID)
+        englishAppMessage = id == nil ? "這個 App 沒有可用的代號，無法加入。" : ""
+        guard let id else { return }
+        AppInputMode.forget(bundleID: id, defaults: defaults)  // the newest choice wins over an older remembered mode
+        settings.englishApps = AppInputMode.cleaned(settings.englishApps + [id])
+    }
+
+    func chooseEnglishApp() {
+        guard let window = MixduoStudioWindowController.shared.window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.message = "選擇一開始就用純英文的 App。"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            self.addEnglishApp(Bundle(url: url)?.bundleIdentifier)
+        }
+    }
+
     @Published public var updateStatusText: String = ""
     @Published public var availableUpdateURL: URL?
     public let appVersion: String = {
