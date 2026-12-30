@@ -4,15 +4,20 @@ import XCTest
 
 final class InputMenuTests: XCTestCase {
     func testItemsAreHandledByTheController() {
-        for item in InputMenu.make(isPureEnglish: false).items where !item.isSeparatorItem {
+        for item in InputMenu.make(isPureEnglish: false, simplifiedOutput: false).items where !item.isSeparatorItem {
             XCTAssertTrue(MixduoInputController.instancesRespond(to: item.action), item.title)
             XCTAssertNil(item.target, "InputMethodKit routes actions itself")
         }
     }
 
     func testModeItemIsCheckedInPureEnglish() {
-        XCTAssertEqual(InputMenu.make(isPureEnglish: true).items.first?.state, .on)
-        XCTAssertEqual(InputMenu.make(isPureEnglish: false).items.first?.state, .off)
+        XCTAssertEqual(InputMenu.make(isPureEnglish: true, simplifiedOutput: false).items.first?.state, .on)
+        XCTAssertEqual(InputMenu.make(isPureEnglish: false, simplifiedOutput: false).items.first?.state, .off)
+    }
+
+    func testSimplifiedItemIsCheckedWhenOn() {
+        XCTAssertEqual(InputMenu.make(isPureEnglish: false, simplifiedOutput: true).items.first { $0.title == "輸出簡體中文" }?.state, .on)
+        XCTAssertEqual(InputMenu.make(isPureEnglish: false, simplifiedOutput: false).items.first { $0.title == "輸出簡體中文" }?.state, .off)
     }
 
     /// The settings window used to save its whole older copy, undoing anything the menu had changed.

@@ -26,6 +26,7 @@ public struct MixduoSettings: Codable, Equatable {
     public var rememberModePerApp = false
     /// Bundle identifiers of apps that start in pure English.
     public var englishApps: [String] = []
+    public var simplifiedOutput = false
 
     public init() {}
 
@@ -56,6 +57,7 @@ public struct MixduoSettings: Codable, Equatable {
         read(.candidateLayout, &candidateLayout)
         read(.rememberModePerApp, &rememberModePerApp)
         read(.englishApps, &englishApps)
+        read(.simplifiedOutput, &simplifiedOutput)
         englishApps = AppInputMode.cleaned(englishApps)
     }
 
@@ -115,6 +117,7 @@ public struct MixduoSettings: Codable, Equatable {
         if aiCorrection { engine.lifecycleManager.enable() } else { engine.lifecycleManager.disable() }
         engine.habitLearner.rememberHabitualSentences = rememberHabitualSentences
         shiftDetector.policy = shiftTogglePolicy
+        floatingController.simplifiedOutput = simplifiedOutput
         floatingController.style.textSize = candidateTextSize
         floatingController.style.layout = candidateLayout
         floatingController.style.homeRowKeys = homeRowSelectionKeys

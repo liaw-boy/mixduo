@@ -1,4 +1,5 @@
 import Foundation
+import MixduoEngine
 
 public enum CompositionMode: Equatable, Sendable {
     case inlineMarkedText    // Standard macOS client.setMarkedText(...)
@@ -69,6 +70,8 @@ public final class FloatingCandidateController: @unchecked Sendable {
     ]
 
     public var forceFloatingComposition: Bool = false
+    /// Everything sent to the app passes `applyCommit`, after the engine has learned from the traditional text.
+    public var simplifiedOutput: Bool = false
 
     public init(state: FloatingCandidateState = FloatingCandidateState()) {
         self.state = state
@@ -142,6 +145,7 @@ public final class FloatingCandidateController: @unchecked Sendable {
         state.selectedCandidateIndex = 0
         state.aiRerankedBadgeVisible = false
         state.isVisible = false
+        let text = simplifiedOutput ? SimplifiedChinese.convert(text) : text
 
         switch state.compositionMode {
         case .inlineMarkedText:

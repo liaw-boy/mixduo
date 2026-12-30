@@ -416,8 +416,8 @@ public final class StudioViewModel: ObservableObject {
         case .passThrough:
             break
         case .commitText(let text):
+            let text = floatingController.applyCommit(text: text).insertText ?? text
             committedCanvasText += text
-            _ = floatingController.applyCommit(text: text)
             hudState = floatingController.state
             if action.aiReranked {
                 statusBannerMessage = "已依前後文修正同音字並上屏：「\(text)」"

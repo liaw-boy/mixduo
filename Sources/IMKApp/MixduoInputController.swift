@@ -72,12 +72,17 @@ public final class MixduoInputController: IMKInputController {
     // MARK: - Input menu (InputMethodKit finds these by selector and passes an info dictionary as the sender)
 
     override public func menu() -> NSMenu! {
-        InputMenu.make(isPureEnglish: engine.mode == .pureEnglish)
+        InputMenu.make(isPureEnglish: engine.mode == .pureEnglish, simplifiedOutput: settings.simplifiedOutput)
     }
 
     @objc func togglePureEnglish(_ sender: Any?) {
         let client: IMKTextInput? = client()
         toggleMode(client: client, bundleId: client?.bundleIdentifier())
+    }
+
+    @objc func toggleSimplifiedOutput(_ sender: Any?) {
+        settings = MixduoSettings.update { $0.simplifiedOutput.toggle() }
+        settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
     }
 
     @objc func openSettings(_ sender: Any?) { showStudio(.general) }
