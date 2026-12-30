@@ -100,6 +100,8 @@ public final class DualTrackEngine: @unchecked Sendable {
     public var autoPairBrackets: Bool = false
     public var useHomeRowSelectionKeys: Bool = false
     public var halfWidthPunctuation: Bool = false
+    /// -> makes →, ... makes …… (`PunctuationAndSymbolTable.typedSymbols`).
+    public var symbolShortcuts: Bool = true
     /// Space with no bopomofo pending opens the candidates like ↓ (macOS Zhuyin) instead of sending the text.
     public var spaceOpensCandidates: Bool = false
     public var autoCommitOnEndingPunctuation: Bool = true
@@ -1316,6 +1318,27 @@ public final class DualTrackEngine: @unchecked Sendable {
         return action
     }
 
+    /// The symbol that `char` completes. `replacesPunctuation`: its first key already made the punctuation before the cursor.
+    private func typedSymbol(endingWith char: Character) -> (symbol: String, replacesPunctuation: Bool)? {
+        let keys = (rawInputBuffer + String(char)).lowercased()
+        guard keys.count <= 4, !(halfWidthPunctuation && keys == "...") else { return nil }
+        if committedChineseSegments.indices.contains(cursorIndex - 1),
+           let first = PunctuationAndSymbolTable.punctuationKeys[committedChineseSegments[cursorIndex - 1]],
+           first + keys != "(c)",  // 選項(c) is a list label
+           let symbol = PunctuationAndSymbolTable.typedSymbols[first + keys] {
+            return (symbol, true)
+        }
+        return PunctuationAndSymbolTable.typedSymbols[keys].map { ($0, false) }
+    }
+
+    /// Adds a symbol of the keyboard layout (Option keys) to the sentence; nil leaves the key to the app.
+    public func insertSymbol(_ text: String) -> EngineAction? {
+        guard mode == .bilingual, rawInputBuffer.isEmpty, !committedChineseSegments.isEmpty, text.count == 1,
+              let symbol = text.first, !symbol.isASCII, symbol.isSymbol || symbol.isPunctuation || symbol.isLetter else { return nil }
+        insertSegmentAtCursor(text: text, reading: "")
+        return buildCompositionAction()
+    }
+
     private func showSymbolCategory(_ index: Int) -> EngineAction {
         symbolCategoryIndex = index
         activeCandidates = PunctuationAndSymbolTable.symbolCategories[index].symbols
@@ -1379,6 +1402,19 @@ public final class DualTrackEngine: @unchecked Sendable {
         if spaceOpensCandidates, char == " ", !isShiftPressed, !isCtrlPressed, rawInputBuffer.isEmpty,
            !committedChineseSegments.isEmpty, let action = handleDownArrow() {
             return action
+        }
+
+        // 1.25 Keys that make a symbol: -> makes →
+        if symbolShortcuts, !isCtrlPressed, let typed = typedSymbol(endingWith: char) {
+            rawInputBuffer = ""
+            currentSyllable = ""
+            if typed.replacesPunctuation {
+                committedChineseSegments[cursorIndex - 1] = typed.symbol
+            } else {
+                insertSegmentAtCursor(text: typed.symbol, reading: "")
+            }
+            startRun()
+            return buildCompositionAction()
         }
 
         // 1.3 反引號 ` 呼叫多頁中文標點與特殊符號表（對齊小麥注音 / 新注音）

@@ -24,6 +24,18 @@ public enum PunctuationAndSymbolTable: Sendable {
               "❤️", "💔", "🎉", "🎂", "🔥", "✨", "💯", "✅", "❌"]),
     ]
 
+    /// Keys that make a symbol, as the text replacement of macOS does. A trailing space is part of the keys where
+    /// they could still become something else (<-6 is ，而, --help is an option).
+    static let typedSymbols: [String: String] = [
+        "->": "→", "=>": "⇒", "<->": "↔", "<- ": "←", "<=": "≤", ">=": "≥", "!=": "≠", "+-": "±", "~=": "≈",
+        "...": "……", "-- ": "—", "(c)": "©", "(r)": "®", "(tm)": "™",
+    ]
+
+    /// The key behind punctuation that is already in the sentence when the rest of a symbol is typed.
+    static let punctuationKeys: [String: String] = [
+        "，": "<", ",": "<", "。": ">", ".": ">", "！": "!", "!": "!", "（": "(", "(": "(",
+    ]
+
     /// Half-width forms for the punctuation setting. Marks without one (、「」) stay full-width.
     public static func halfWidth(_ punctuation: String) -> String {
         ["，": ",", "。": ".", "；": ";", "：": ":", "？": "?", "！": "!", "（": "(", "）": ")"][punctuation] ?? punctuation
@@ -104,7 +116,7 @@ public enum PunctuationAndSymbolTable: Sendable {
 
     /// Other symbols on the same key, for ↓ on a typed symbol (「 → 『 [ 【 …); the symbol itself comes first.
     public static func variants(of symbol: String) -> [String]? {
-        guard let group = variantGroups.first(where: { $0.contains(symbol) }) else { return nil }
+        guard let group = variantGroups.first(where: { $0[0] == symbol }) ?? variantGroups.first(where: { $0.contains(symbol) }) else { return nil }
         return [symbol] + group.filter { $0 != symbol }
     }
 
@@ -112,6 +124,10 @@ public enum PunctuationAndSymbolTable: Sendable {
         ["「", "『", "[", "【", "〔", "［", "{", "｛"], ["」", "』", "]", "】", "〕", "］", "}", "｝"],
         ["，", ","], ["、", "，", "'", "\\"], ["：", ":"], ["；", ";"], ["？", "?"], ["！", "!"],
         ["（", "(", "〈", "《"], ["）", ")", "〉", "》"],
+        ["→", "->", "⇒", "↔"], ["←", "<-", "⇐"], ["⇒", "=>"], ["↔", "<->", "⇔", "，→"],
+        ["≤", "<=", "≥", "≠"], ["≥", ">="], ["≠", "!="], ["±", "+-"], ["≈", "~="],
+        ["……", "...", "…"], ["—", "--", "——"], ["©", "(c)"], ["®", "(r)"], ["™", "(tm)"],
+        ["1/2", "½"], ["1/3", "⅓"], ["2/3", "⅔"], ["1/4", "¼"], ["3/4", "¾"],
     ]
 
     /// Home-row selection keys in candidate order; the candidate window shows these same keys as labels.

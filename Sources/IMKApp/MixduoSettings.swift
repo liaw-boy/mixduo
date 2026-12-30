@@ -28,6 +28,7 @@ public struct MixduoSettings: Codable, Equatable {
     public var englishApps: [String] = []
     public var simplifiedOutput = false
     public var halfWidthPunctuation = false
+    public var symbolShortcuts = true
 
     public init() {}
 
@@ -60,6 +61,7 @@ public struct MixduoSettings: Codable, Equatable {
         read(.englishApps, &englishApps)
         read(.simplifiedOutput, &simplifiedOutput)
         read(.halfWidthPunctuation, &halfWidthPunctuation)
+        read(.symbolShortcuts, &symbolShortcuts)
         englishApps = AppInputMode.cleaned(englishApps)
     }
 
@@ -115,6 +117,7 @@ public struct MixduoSettings: Codable, Equatable {
         engine.spaceOpensCandidates = spaceOpensCandidates
         engine.useHomeRowSelectionKeys = homeRowSelectionKeys
         engine.halfWidthPunctuation = halfWidthPunctuation
+        engine.symbolShortcuts = symbolShortcuts
         engine.enableDeveloperTerms = enableDeveloperTerms
         engine.aiReranker.isEnabled = aiCorrection
         if aiCorrection { engine.lifecycleManager.enable() } else { engine.lifecycleManager.disable() }

@@ -344,6 +344,7 @@ private struct GeneralPage: View {
                 ToggleRow(title: "自動補齊成對括號", detail: "打「（」時自動補上「）」", isOn: $vm.settings.autoPairBrackets)
                 ToggleRow(title: "空白鍵選字", detail: "注音打完後按空白開啟候選字，同 macOS 注音；關閉時空白鍵送出整段", isOn: $vm.settings.spaceOpensCandidates)
                 ToggleRow(title: "asdfghjkl 選字", detail: "候選字窗改標 asdfghjkl，按這些鍵選字；1～9 仍然可用", isOn: $vm.settings.homeRowSelectionKeys)
+                ToggleRow(title: "打鍵組合成符號", detail: "例如 -> 變成 →、... 變成 ……；按 ↓ 可以換回原本的按鍵", isOn: $vm.settings.symbolShortcuts)
                 ToggleRow(title: "半形標點", detail: "逗號、句號、問號、驚嘆號、冒號、分號與括號改用半形；頓號與引號不變", isOn: $vm.settings.halfWidthPunctuation)
                 ToggleRow(title: "輸出簡體中文", detail: "送出時才轉成簡體；候選字、詞彙與學習仍是繁體。也可以從輸入法選單切換", isOn: $vm.settings.simplifiedOutput)
                 ToggleRow(title: "工程師詞庫", detail: "加入 k8s、kubectl、nginx 等技術詞彙", isOn: $vm.settings.enableDeveloperTerms, last: true)

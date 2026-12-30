@@ -69,6 +69,75 @@ final class SymbolMenuTests: XCTestCase {
         XCTAssertNil(engine.symbolCategoryName)
     }
 
+    private func composed(_ keys: String, _ setUp: (DualTrackEngine) -> Void = { _ in }) -> String {
+        let engine = DualTrackEngine()
+        setUp(engine)
+        type(keys, into: engine)
+        return engine.committedChineseSegments.joined() + engine.rawInputBuffer
+    }
+
+    func testTypedKeysBecomeSymbols() {
+        for (keys, symbol) in [("->", "→"), ("=>", "⇒"), ("<->", "↔"), ("<- ", "←"), ("<=", "≤"), ("+-", "±"), ("~=", "≈"),
+                               ("...", "……"), ("-- ", "—"), ("(r)", "®"), ("(tm)", "™")] {
+            XCTAssertEqual(composed(keys), symbol, keys)
+            XCTAssertEqual(composed("ji3" + keys + "ji3"), "我" + symbol + "我", keys)
+        }
+        XCTAssertEqual(composed("(c)"), "©")
+    }
+
+    func testKeysThatMeanSomethingElseStayWhatTheyWere() {
+        XCTAssertEqual(composed("ji3<-6"), "我，而")
+        XCTAssertEqual(composed("ji3(c)"), "我（c)", "option (c) in a Chinese sentence is no copyright sign")
+        XCTAssertEqual(composed("ptr->x"), "ptr->x")
+        XCTAssertEqual(composed("5->"), "5->")
+        XCTAssertEqual(composed("--help"), "--help")
+        XCTAssertEqual(composed("...") { $0.halfWidthPunctuation = true }, "...")
+        XCTAssertEqual(composed("->") { $0.symbolShortcuts = false }, "->")
+        let engine = DualTrackEngine()
+        engine.setPureEnglishMode(true)
+        for key in "->" { guard case .passThrough = engine.handleInput(char: key).type else { return XCTFail("changed in pure English") } }
+    }
+
+    func testDownOnATypedSymbolGivesTheKeysBack() {
+        for (keys, symbol) in [("->", "→"), ("=>", "⇒"), ("<->", "↔"), ("<=", "≤"), ("...", "……"), ("(c)", "©"), ("(r)", "®"), ("(tm)", "™")] {
+            let engine = DualTrackEngine()
+            type(keys, into: engine)
+            _ = engine.handleDownArrow()
+            XCTAssertEqual(engine.activeCandidates.prefix(2), [symbol, keys], keys)
+            type("2", into: engine)
+            XCTAssertEqual(engine.committedChineseSegments, [keys])
+        }
+        XCTAssertTrue(PunctuationAndSymbolTable.variants(of: "1/2")?.contains("½") == true)
+    }
+
+    func testBackspaceAfterATypedSymbolRemovesAllOfIt() {
+        let engine = DualTrackEngine()
+        type("ji3<->", into: engine)
+        _ = engine.handleBackspace()
+        XCTAssertEqual(engine.committedChineseSegments, ["我"])
+        XCTAssertEqual(engine.rawInputBuffer, "")
+    }
+
+    func testOptionSymbolsJoinTheSentence() {
+        let engine = DualTrackEngine()
+        XCTAssertNil(engine.insertSymbol("≠"), "nothing is being typed: the app takes the key itself")
+        type("ji3", into: engine)
+        XCTAssertNotNil(engine.insertSymbol("≠"))
+        for ignored in ["", "\u{F702}", "\u{A0}", "a"] { XCTAssertNil(engine.insertSymbol(ignored)) }
+        XCTAssertEqual(engine.committedChineseSegments, ["我", "≠"])
+        type("j", into: engine)
+        XCTAssertNil(engine.insertSymbol("≠"), "unfinished keys")
+    }
+
+    func testSymbolShortcutsSettingIsOnForOlderSettingsAndReachesTheEngine() throws {
+        var settings = try JSONDecoder().decode(MixduoSettings.self, from: Data(#"{"autoPairBrackets":true}"#.utf8))
+        XCTAssertTrue(settings.symbolShortcuts)
+        settings.symbolShortcuts = false
+        let engine = DualTrackEngine()
+        settings.apply(to: engine, shiftDetector: ShiftTapDetector(policy: .off), floatingController: FloatingCandidateController())
+        XCTAssertFalse(engine.symbolShortcuts)
+    }
+
     private func punctuated(_ keys: [(Character, Bool)], halfWidth: Bool) -> String {
         let engine = DualTrackEngine()
         engine.halfWidthPunctuation = halfWidth

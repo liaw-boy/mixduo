@@ -187,6 +187,10 @@ public final class MixduoInputController: IMKInputController {
                let action = engine.selectCandidateInCurrentPage(pageRelIdx) {
                 return dispatchAction(action, bundleId: bundleId, client: client)
             }
+            // While composing, a symbol of the layout (Option+= is ≠) joins the sentence; the app would put it in place of it.
+            if let symbol = event.characters, let action = engine.insertSymbol(symbol) {
+                return dispatchAction(action, bundleId: bundleId, client: client)
+            }
             return false
         }
 
