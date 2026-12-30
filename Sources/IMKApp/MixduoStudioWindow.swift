@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import CoreML
 import Carbon
+import Combine
 import UniformTypeIdentifiers
 import MixduoEngine
 
@@ -37,6 +38,9 @@ public final class StudioViewModel: ObservableObject {
     private let habitsURL: URL
     public let floatingController: FloatingCandidateController
     public let shiftDetector: ShiftTapDetector
+    private let defaults: UserDefaults
+    private var settingsWatch: AnyCancellable?
+    private var isReloadingSettings = false
 
     // `--tab=<case>` opens a specific page (e.g. `--tab=vocabulary`), handy for deep links and screenshots.
     @Published public var selectedTab: StudioNavigationTab = StudioNavigationTab.allCases.first {
@@ -50,7 +54,7 @@ public final class StudioViewModel: ObservableObject {
     /// Persisted and shared with the input method, which re-reads it on activation.
     @Published public var settings: MixduoSettings {
         didSet {
-            settings.save()
+            if !isReloadingSettings { settings.save(to: defaults) }
             settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
             hudState.style = floatingController.style
             refreshTelemetry()
@@ -120,7 +124,8 @@ public final class StudioViewModel: ObservableObject {
         habits: LocalHabitLearner? = nil,
         habitsURL: URL = LocalHabitLearner.defaultStorageURL(),
         floatingController: FloatingCandidateController = FloatingCandidateController(),
-        shiftDetector: ShiftTapDetector = ShiftTapDetector(policy: .singleTapEitherShift)
+        shiftDetector: ShiftTapDetector = ShiftTapDetector(policy: .singleTapEitherShift),
+        defaults: UserDefaults = .standard
     ) {
         self.engine = engine
         self.habits = habits ?? engine.habitLearner
@@ -128,7 +133,8 @@ public final class StudioViewModel: ObservableObject {
         self.floatingController = floatingController
         self.shiftDetector = shiftDetector
         self.hudState = floatingController.state
-        self.settings = MixduoSettings.load()
+        self.defaults = defaults
+        self.settings = MixduoSettings.load(from: defaults)
         settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
 
         engine.customPhraseManager.registerEnglishWords(into: engine.englishTrie)
@@ -137,6 +143,18 @@ public final class StudioViewModel: ObservableObject {
         refreshTelemetry()
         checkInstallationStatus()
         autoCheckForUpdatesIfDue()
+        // The input menu, perhaps in another process, changes settings too: saving our older copy would undo that.
+        settingsWatch = defaults.publisher(for: \.mixduoSettingsData).receive(on: DispatchQueue.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadSettings() }
+        }
+    }
+
+    private func reloadSettings() {
+        let saved = MixduoSettings.load(from: defaults)
+        guard saved != settings else { return }
+        isReloadingSettings = true  // writing it back could undo a newer change by the other process
+        settings = saved
+        isReloadingSettings = false
     }
 
     // MARK: - Learned Habits
@@ -874,18 +892,18 @@ final class SandboxInteractiveNSView: NSView {
 // MARK: - Native NSWindowController Wrapper
 
 @MainActor
-public final class MixduoStudioWindowController: NSWindowController {
+public final class MixduoStudioWindowController: NSWindowController, NSWindowDelegate {
     public static let shared = MixduoStudioWindowController()
 
-    public let engine: DualTrackEngine
+    public let viewModel: StudioViewModel
 
     public init() {
         // 試打用學習資料的複本，打字不會寫進使用者真正的學習資料；學習頁管理的是 .shared。
         let sandbox = LocalHabitLearner()
         sandbox.copyContents(from: .shared)
         let engine = DualTrackEngine(customPhraseManager: .shared, habitLearner: sandbox)
-        self.engine = engine
-        let contentView = MixduoSettingsView(engine: engine, habits: .shared)
+        viewModel = StudioViewModel(engine: engine, habits: .shared)
+        let contentView = MixduoSettingsView(vm: viewModel)
         let hostingController = NSHostingController(rootView: contentView)
 
         let window = NSWindow(
@@ -904,6 +922,7 @@ public final class MixduoStudioWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
 
         super.init(window: window)
+        window.delegate = self
     }
 
     @available(*, unavailable)
@@ -911,10 +930,16 @@ public final class MixduoStudioWindowController: NSWindowController {
         fatalError("init(coder:) has not been implemented")
     }
 
-    public func showStudioWindow() {
+    public func showStudioWindow(tab: StudioNavigationTab? = nil) {
+        if let tab { viewModel.selectedTab = tab }
         NSApp.setActivationPolicy(.regular)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// The installed input method runs all day: without this it would keep a Dock icon after its settings are closed.
+    public func windowWillClose(_ notification: Notification) {
+        if Bundle.main.bundlePath.contains("/Input Methods/") { NSApp.setActivationPolicy(.accessory) }
     }
 }

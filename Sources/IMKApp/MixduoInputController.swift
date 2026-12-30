@@ -61,6 +61,30 @@ public final class MixduoInputController: IMKInputController {
         showModeIndicator(on: client)
     }
 
+    // MARK: - Input menu (InputMethodKit finds these by selector and passes an info dictionary as the sender)
+
+    override public func menu() -> NSMenu! {
+        InputMenu.make(isPureEnglish: engine.mode == .pureEnglish)
+    }
+
+    @objc func togglePureEnglish(_ sender: Any?) {
+        let client: IMKTextInput? = client()
+        toggleMode(client: client, bundleId: client?.bundleIdentifier())
+    }
+
+    @objc func openSettings(_ sender: Any?) { showStudio(.general) }
+    @objc func openVocabulary(_ sender: Any?) { showStudio(.vocabulary) }
+
+    @objc func checkForUpdates(_ sender: Any?) {
+        showStudio(.about)
+        MainActor.assumeIsolated { MixduoStudioWindowController.shared.viewModel.checkForUpdates() }
+    }
+
+    /// The settings window lives in this same process, so no other app has to be found or launched.
+    private func showStudio(_ tab: StudioNavigationTab) {
+        MainActor.assumeIsolated { MixduoStudioWindowController.shared.showStudioWindow(tab: tab) }
+    }
+
     private func showModeIndicator(on client: IMKTextInput?) {
         var lineRect = NSRect.zero
         client?.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)

@@ -16,11 +16,7 @@ enum Brand {
 
 /// Branded settings window: custom sidebar, page header and cards.
 public struct MixduoSettingsView: View {
-    @StateObject private var vm: StudioViewModel
-
-    public init(engine: DualTrackEngine = DualTrackEngine(), habits: LocalHabitLearner? = nil) {
-        _vm = StateObject(wrappedValue: StudioViewModel(engine: engine, habits: habits))
-    }
+    @ObservedObject var vm: StudioViewModel
 
     public var body: some View {
         HStack(spacing: 0) {

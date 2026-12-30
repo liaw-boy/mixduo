@@ -85,6 +85,14 @@ public struct MixduoSettings: Codable, Equatable {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.defaultsKey) }
     }
 
+    /// Changes one setting outside the settings window, starting from what is saved now.
+    static func update(in defaults: UserDefaults = .standard, _ change: (inout MixduoSettings) -> Void) -> MixduoSettings {
+        var settings = load(from: defaults)
+        change(&settings)
+        settings.save(to: defaults)
+        return settings
+    }
+
     public func apply(to engine: DualTrackEngine, shiftDetector: ShiftTapDetector, floatingController: FloatingCandidateController) {
         engine.autoSpaceAfterEnglish = autoSpaceAfterEnglish
         engine.smartNumericDisambiguation = smartNumericDisambiguation
@@ -104,4 +112,9 @@ public struct MixduoSettings: Codable, Equatable {
         floatingController.style.homeRowKeys = homeRowSelectionKeys
         floatingController.floatingCompositionBundleIdentifiers = floatingCompositionInBrowsers ? Self.browserBundleIDs : []
     }
+}
+
+extension UserDefaults {
+    /// Observable under `MixduoSettings.defaultsKey`; also reports changes saved by another process.
+    @objc(MixduoSettings) dynamic var mixduoSettingsData: Data? { data(forKey: MixduoSettings.defaultsKey) }
 }
