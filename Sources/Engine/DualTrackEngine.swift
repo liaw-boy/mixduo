@@ -486,6 +486,13 @@ public final class DualTrackEngine: @unchecked Sendable {
         return buildCompositionAction()
     }
 
+    /// A mouse click on a candidate. nil unless the list is open and still shows `text` there: the click may have
+    /// been aimed at a list that has just changed.
+    public func selectClickedCandidate(at index: Int, showing text: String) -> EngineAction? {
+        guard mode == .candidateSelecting, activeCandidates.indices.contains(index), activeCandidates[index] == text else { return nil }
+        return selectCandidateByIndex(index)
+    }
+
     /// 透過當前分頁內的 0...8 索引（對應鍵盤 1~9 或 asdfghjkl）選取候選字
     public func selectCandidateInCurrentPage(_ pageRelativeIndex: Int, exitSelectingMode: Bool = true) -> EngineAction? {
         guard pageRelativeIndex >= 0 && pageRelativeIndex < Self.candidatePageSize else { return nil }
@@ -1004,11 +1011,12 @@ public final class DualTrackEngine: @unchecked Sendable {
     /// candidate. Returns nil when nothing was composing, "" when only unfinished bopomofo was dropped.
     public func flushComposition() -> String? {
         precedingChinese = ""
-        guard !rawInputBuffer.isEmpty || !committedChineseSegments.isEmpty else { return nil }
+        // Before the guard: the symbol menu can be open with nothing composed.
         if mode == .candidateSelecting {
             mode = .bilingual
             isSymbolPaletteActive = false
         }
+        guard !rawInputBuffer.isEmpty || !committedChineseSegments.isEmpty else { return nil }
         if let action = handleEnter(), case .commitText(let text) = action.type { return text }
         reset()
         return ""

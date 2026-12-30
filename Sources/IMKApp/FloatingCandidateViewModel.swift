@@ -29,6 +29,7 @@ public struct FloatingCandidateState: Equatable, Sendable {
     public var chineseCandidates: [String]
     public var selectedCandidateIndex: Int
     public var aiRerankedBadgeVisible: Bool
+    public var style = CandidateStyle()
 
     public init(
         isVisible: Bool = false,
@@ -51,6 +52,10 @@ public struct FloatingCandidateState: Equatable, Sendable {
 
 public final class FloatingCandidateController: @unchecked Sendable {
     public private(set) var state: FloatingCandidateState
+    public var style: CandidateStyle {
+        get { state.style }
+        set { state.style = newValue }
+    }
 
     /// Bundle identifiers where web `contenteditable` (e.g. Facebook in Chrome/Arc/Brave/Edge)
     /// prematurely commits inline `setMarkedText` upon pressing `Tab`.

@@ -13,6 +13,9 @@ public struct FloatingCandidateHUDView: View {
         self.onSelectCandidate = onSelectCandidate
     }
 
+    /// Fonts and spacing follow the candidate text size setting; standard is 1.
+    private func scaled(_ value: CGFloat) -> CGFloat { value * state.style.textSize.scale }
+
     private var currentPageIndex: Int {
         guard !state.chineseCandidates.isEmpty else { return 0 }
         return max(0, state.selectedCandidateIndex) / Self.pageSize
@@ -43,17 +46,7 @@ public struct FloatingCandidateHUDView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.32),
-                            Color.indigo.opacity(state.aiRerankedBadgeVisible ? 0.55 : 0.18)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
+                .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.24), radius: 12, x: 0, y: 6)
     }
@@ -69,7 +62,7 @@ public struct FloatingCandidateHUDView: View {
                 HStack(spacing: 10) {
                     if showsComposingHeader {
                         Text(state.composingText.isEmpty ? " " : state.composingText)
-                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .font(.system(size: scaled(16), weight: .semibold, design: .rounded))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                     }
@@ -77,7 +70,7 @@ public struct FloatingCandidateHUDView: View {
                     if let prediction = state.englishPrediction, !prediction.isEmpty {
                         HStack(spacing: 5) {
                             Text("Tab")
-                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .font(.system(size: scaled(10.5), weight: .bold, design: .monospaced))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(
@@ -91,7 +84,8 @@ public struct FloatingCandidateHUDView: View {
                                 .foregroundStyle(Color.accentColor)
 
                             Text(prediction)
-                                .font(.system(size: 13.5, weight: .medium, design: .monospaced))
+                                .lineLimit(1)
+                                .font(.system(size: scaled(13.5), weight: .medium, design: .monospaced))
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.leading, showsComposingHeader ? 2 : 0)
@@ -105,50 +99,90 @@ public struct FloatingCandidateHUDView: View {
                         .opacity(0.5)
                 }
 
-                HStack(spacing: 6) {
-                    ForEach(currentPageSlice, id: \.globalIndex) { item in
-                        let isSelected = (item.globalIndex == state.selectedCandidateIndex)
-                        HStack(spacing: 4) {
-                            Text("\(item.pageRelIndex + 1)")
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(isSelected ? Color.white.opacity(0.9) : .secondary)
-
-                            Text(item.text)
-                                .font(.system(size: 14, weight: isSelected ? .bold : .regular))
-                                .foregroundStyle(isSelected ? Color.white : .primary)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.05))
-                        )
-                        .onTapGesture {
-                            onSelectCandidate?(item.globalIndex, item.text)
-                        }
-                    }
-
-                    if totalPages > 1 {
-                        Text("第 \(currentPageIndex + 1)/\(totalPages) 頁 · Space 換頁")
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 6)
-                    }
+                if state.style.layout == .vertical {
+                    VStack(alignment: .leading, spacing: 3) { candidateList }
+                } else {
+                    HStack(spacing: 6) { candidateList }
                 }
             }
         }
     }
+
+    @ViewBuilder private var candidateList: some View {
+        ForEach(currentPageSlice, id: \.globalIndex) { item in
+            Button {
+                onSelectCandidate?(item.globalIndex, item.text)
+            } label: {
+                CandidateCell(
+                    key: state.style.keyLabel(at: item.pageRelIndex),
+                    text: item.text,
+                    isSelected: item.globalIndex == state.selectedCandidateIndex,
+                    fillsRow: state.style.layout == .vertical,
+                    scale: state.style.textSize.scale
+                )
+            }
+            .buttonStyle(.plain)
+        }
+
+        if totalPages > 1 {
+            Text("第 \(currentPageIndex + 1)/\(totalPages) 頁 · Space 換頁")
+                .font(.system(size: scaled(10.5), weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .padding(.leading, 6)
+        }
+    }
 }
 
+private struct CandidateCell: View {
+    let key: String
+    let text: String
+    let isSelected: Bool
+    let fillsRow: Bool
+    let scale: CGFloat
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(key)
+                .font(.system(size: 11 * scale, weight: .semibold, design: .monospaced))
+                .foregroundStyle(isSelected ? Color.white.opacity(0.9) : .secondary)
+                .fixedSize()
+
+            // One line: a candidate too long for the screen ends in … instead of growing the window.
+            Text(text)
+                .font(.system(size: 14 * scale, weight: isSelected ? .bold : .regular))
+                .foregroundStyle(isSelected ? Color.white : .primary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: fillsRow ? .infinity : nil, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.05))
+        )
+        .contentShape(Rectangle())
+    }
+}
+
+/// The candidate window never becomes key, so without this the first click would only be swallowed.
+private final class ClickThroughHostingView: NSHostingView<FloatingCandidateHUDView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// One window for the whole process: only one client has the keyboard, and a list left open by another
+/// client can then never stay behind on the screen.
 @MainActor
 public final class FloatingCandidatePanel: NSPanel {
     public static let shared = FloatingCandidatePanel()
 
     private let hostingView: NSHostingView<FloatingCandidateHUDView>
+    private weak var owner: AnyObject?
 
-    public init(state: FloatingCandidateState = FloatingCandidateState()) {
-        let rootView = FloatingCandidateHUDView(state: state)
-        self.hostingView = NSHostingView(rootView: rootView)
+    override public var canBecomeKey: Bool { false }
+
+    init() {
+        self.hostingView = ClickThroughHostingView(rootView: FloatingCandidateHUDView(state: FloatingCandidateState()))
 
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 72),
@@ -167,33 +201,23 @@ public final class FloatingCandidatePanel: NSPanel {
         self.contentView = hostingView
     }
 
-    public func update(with state: FloatingCandidateState, at cursorOrigin: NSPoint? = nil) {
-        hostingView.rootView = FloatingCandidateHUDView(state: state)
-        let fitting = hostingView.fittingSize
-        let targetSize = NSSize(width: max(fitting.width, 180), height: max(fitting.height, 44))
+    /// Shows `state` below `caret`. The window is exactly as large as what is drawn, and takes clicks only while
+    /// it lists candidates, so it never covers the app with an area that looks empty.
+    public func show(_ state: FloatingCandidateState, at caret: NSRect?, owner: AnyObject, onSelect: @escaping (Int, String) -> Void) {
+        self.owner = owner
+        hostingView.rootView = FloatingCandidateHUDView(state: state, onSelectCandidate: onSelect)
+        let screens = NSScreen.screens.map { CandidatePanelPlacement.Screen(frame: $0.frame, visible: $0.visibleFrame) }
+        let target = CandidatePanelPlacement.frame(size: hostingView.fittingSize, caret: caret, current: frame.origin, screens: screens)
+        setFrame(target, display: true)
+        ignoresMouseEvents = state.chineseCandidates.isEmpty
+        orderFrontRegardless()
+    }
 
-        if let origin = cursorOrigin {
-            var x = origin.x
-            var y = origin.y - targetSize.height - 6
-            let screenFrame = NSScreen.screens.first(where: { $0.frame.contains(origin) })?.visibleFrame
-                ?? NSScreen.main?.visibleFrame
-            if let visible = screenFrame {
-                if y < visible.minY {
-                    y = origin.y + 24
-                }
-                x = min(max(x, visible.minX + 4), visible.maxX - targetSize.width - 4)
-            }
-            setFrame(NSRect(origin: NSPoint(x: x, y: y), size: targetSize), display: true)
-        } else {
-            var currentFrame = frame
-            currentFrame.size = targetSize
-            setFrame(currentFrame, display: true)
-        }
-
-        if state.isVisible {
-            orderFrontRegardless()
-        } else {
-            orderOut(nil)
-        }
+    /// Hides the window if `owner` is the one showing it; nil hides it whoever that is.
+    public func hide(owner: AnyObject? = nil) {
+        guard owner == nil || owner === self.owner else { return }
+        self.owner = nil
+        ignoresMouseEvents = true
+        orderOut(nil)
     }
 }

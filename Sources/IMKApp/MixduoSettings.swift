@@ -20,29 +20,36 @@ public struct MixduoSettings: Codable, Equatable {
     public var rememberHabitualSentences = true
     public var floatingCompositionInBrowsers = true
     public var autoCheckUpdates = true
+    public var candidateTextSize: CandidateTextSize = .standard
+    public var candidateLayout: CandidateLayout = .horizontal
 
     public init() {}
 
-    // Tolerant decoding: a field missing from older saved data keeps its default instead of resetting everything.
+    // Tolerant decoding: a field that is missing, or holds a value this version does not know, keeps its default
+    // instead of resetting everything.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = MixduoSettings()
-        shiftTogglePolicy = try c.decodeIfPresent(ShiftTogglePolicy.self, forKey: .shiftTogglePolicy) ?? d.shiftTogglePolicy
-        toggleOnCapsLock = try c.decodeIfPresent(Bool.self, forKey: .toggleOnCapsLock) ?? d.toggleOnCapsLock
-        toggleOnControlSpace = try c.decodeIfPresent(Bool.self, forKey: .toggleOnControlSpace) ?? d.toggleOnControlSpace
-        autoSpaceAfterEnglish = try c.decodeIfPresent(Bool.self, forKey: .autoSpaceAfterEnglish) ?? d.autoSpaceAfterEnglish
-        smartNumericDisambiguation = try c.decodeIfPresent(Bool.self, forKey: .smartNumericDisambiguation) ?? d.smartNumericDisambiguation
-        autoFixInvertedBopomofo = try c.decodeIfPresent(Bool.self, forKey: .autoFixInvertedBopomofo) ?? d.autoFixInvertedBopomofo
-        autoRecoverTypos = try c.decodeIfPresent(Bool.self, forKey: .autoRecoverTypos) ?? d.autoRecoverTypos
-        singleIAsEnglish = try c.decodeIfPresent(Bool.self, forKey: .singleIAsEnglish) ?? d.singleIAsEnglish
-        autoPairBrackets = try c.decodeIfPresent(Bool.self, forKey: .autoPairBrackets) ?? d.autoPairBrackets
-        spaceOpensCandidates = try c.decodeIfPresent(Bool.self, forKey: .spaceOpensCandidates) ?? d.spaceOpensCandidates
-        homeRowSelectionKeys = try c.decodeIfPresent(Bool.self, forKey: .homeRowSelectionKeys) ?? d.homeRowSelectionKeys
-        enableDeveloperTerms = try c.decodeIfPresent(Bool.self, forKey: .enableDeveloperTerms) ?? d.enableDeveloperTerms
-        aiCorrection = try c.decodeIfPresent(Bool.self, forKey: .aiCorrection) ?? d.aiCorrection
-        rememberHabitualSentences = try c.decodeIfPresent(Bool.self, forKey: .rememberHabitualSentences) ?? d.rememberHabitualSentences
-        floatingCompositionInBrowsers = try c.decodeIfPresent(Bool.self, forKey: .floatingCompositionInBrowsers) ?? d.floatingCompositionInBrowsers
-        autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? d.autoCheckUpdates
+        func read<T: Decodable>(_ key: CodingKeys, _ field: inout T) {
+            if let value = try? c.decodeIfPresent(T.self, forKey: key) { field = value }
+        }
+        read(.shiftTogglePolicy, &shiftTogglePolicy)
+        read(.toggleOnCapsLock, &toggleOnCapsLock)
+        read(.toggleOnControlSpace, &toggleOnControlSpace)
+        read(.autoSpaceAfterEnglish, &autoSpaceAfterEnglish)
+        read(.smartNumericDisambiguation, &smartNumericDisambiguation)
+        read(.autoFixInvertedBopomofo, &autoFixInvertedBopomofo)
+        read(.autoRecoverTypos, &autoRecoverTypos)
+        read(.singleIAsEnglish, &singleIAsEnglish)
+        read(.autoPairBrackets, &autoPairBrackets)
+        read(.spaceOpensCandidates, &spaceOpensCandidates)
+        read(.homeRowSelectionKeys, &homeRowSelectionKeys)
+        read(.enableDeveloperTerms, &enableDeveloperTerms)
+        read(.aiCorrection, &aiCorrection)
+        read(.rememberHabitualSentences, &rememberHabitualSentences)
+        read(.floatingCompositionInBrowsers, &floatingCompositionInBrowsers)
+        read(.autoCheckUpdates, &autoCheckUpdates)
+        read(.candidateTextSize, &candidateTextSize)
+        read(.candidateLayout, &candidateLayout)
     }
 
     /// Update feed from Info.plist (`MixduoUpdateFeedURL`), kept out of code so forks can point elsewhere.
@@ -92,6 +99,9 @@ public struct MixduoSettings: Codable, Equatable {
         if aiCorrection { engine.lifecycleManager.enable() } else { engine.lifecycleManager.disable() }
         engine.habitLearner.rememberHabitualSentences = rememberHabitualSentences
         shiftDetector.policy = shiftTogglePolicy
+        floatingController.style.textSize = candidateTextSize
+        floatingController.style.layout = candidateLayout
+        floatingController.style.homeRowKeys = homeRowSelectionKeys
         floatingController.floatingCompositionBundleIdentifiers = floatingCompositionInBrowsers ? Self.browserBundleIDs : []
     }
 }

@@ -93,20 +93,12 @@ public enum PunctuationAndSymbolTable: Sendable {
         ["（", "(", "〈", "《"], ["）", ")", "〉", "》"],
     ]
 
+    /// Home-row selection keys in candidate order; the candidate window shows these same keys as labels.
+    public static let homeRowKeys: [Character] = Array("asdfghjkl")
+
     /// Maps home-row selection keys (asdfghjkl) to 0-based candidate indices (0...8).
     public static func homeRowCandidateIndex(for char: Character) -> Int? {
-        switch char {
-        case "a", "A": return 0
-        case "s", "S": return 1
-        case "d", "D": return 2
-        case "f", "F": return 3
-        case "g", "G": return 4
-        case "h", "H": return 5
-        case "j", "J": return 6
-        case "k", "K": return 7
-        case "l", "L": return 8
-        default: return nil
-        }
+        homeRowKeys.firstIndex { String($0) == char.lowercased() }
     }
 
     /// Resolves candidate index from either numeric keys (1-9) or optionally home-row keys (a-l).

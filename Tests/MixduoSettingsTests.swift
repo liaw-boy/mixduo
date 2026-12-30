@@ -26,6 +26,30 @@ final class MixduoSettingsTests: XCTestCase {
         XCTAssertTrue(s.autoCheckUpdates)
     }
 
+    func testUnknownOrWrongTypeValueOnlyResetsThatField() {
+        let json = #"{"autoPairBrackets":true,"candidateTextSize":"gigantic","candidateLayout":7,"shiftTogglePolicy":"unknown","aiCorrection":"yes"}"#
+        defaults.set(Data(json.utf8), forKey: MixduoSettings.defaultsKey)
+        var expected = MixduoSettings()
+        expected.autoPairBrackets = true
+        XCTAssertEqual(MixduoSettings.load(from: defaults), expected)
+    }
+
+    func testCandidateWindowSettingsReachTheWindow() {
+        XCTAssertEqual(MixduoSettings().candidateTextSize, .standard)
+        XCTAssertEqual(MixduoSettings().candidateLayout, .horizontal)
+        var s = MixduoSettings()
+        s.candidateTextSize = .large
+        s.candidateLayout = .vertical
+        s.homeRowSelectionKeys = true
+        s.save(to: defaults)
+        let floating = FloatingCandidateController()
+        MixduoSettings.load(from: defaults).apply(to: DualTrackEngine(), shiftDetector: ShiftTapDetector(policy: .off), floatingController: floating)
+        _ = floating.applyCompositionUpdate(composingText: "測", chineseCandidates: ["測"])
+        XCTAssertEqual(floating.state.style.textSize, .large)
+        XCTAssertEqual(floating.state.style.layout, .vertical)
+        XCTAssertTrue(floating.state.style.homeRowKeys)
+    }
+
     func testAutoCheckRespectsToggle() async {
         var s = MixduoSettings()
         s.autoCheckUpdates = false

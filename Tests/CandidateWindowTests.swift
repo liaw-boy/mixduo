@@ -140,6 +140,16 @@ final class FlushCompositionTests: XCTestCase {
         XCTAssertNil(engine.flushComposition(), "nothing left")
     }
 
+    func testFlushClosesASymbolMenuOpenedWithNothingComposed() {
+        let engine = DualTrackEngine()
+        _ = engine.handleInput(char: "`")
+        XCTAssertEqual(engine.mode, .candidateSelecting)
+        XCTAssertNil(engine.flushComposition())
+        XCTAssertEqual(engine.mode, .bilingual)
+        _ = engine.handleInput(char: "5")
+        XCTAssertEqual(engine.rawInputBuffer, "5", "typed, not picked from a list nobody sees")
+    }
+
     func testSelectionWithReadinglessSegmentIsNotSavedAsPhrase() {
         let engine = DualTrackEngine(customPhraseManager: CustomPhraseManager())
         for ch in "hk4" { _ = engine.handleInput(char: ch) }

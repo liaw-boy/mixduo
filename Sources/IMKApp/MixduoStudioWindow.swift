@@ -52,6 +52,7 @@ public final class StudioViewModel: ObservableObject {
         didSet {
             settings.save()
             settings.apply(to: engine, shiftDetector: shiftDetector, floatingController: floatingController)
+            hudState.style = floatingController.style
             refreshTelemetry()
         }
     }
@@ -363,6 +364,8 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func selectCandidate(at index: Int) {
+        guard engine.activeCandidates.indices.contains(index) else { return }
+        let chosen = engine.activeCandidates[index]  // picking may replace the list
         guard let action = engine.selectCandidateByIndex(index, exitSelectingMode: true) else { return }
         _ = floatingController.applyCompositionUpdate(
             composingText: action.displayText,
@@ -372,7 +375,6 @@ public final class StudioViewModel: ObservableObject {
             aiReranked: hudState.aiRerankedBadgeVisible
         )
         hudState = floatingController.state
-        let chosen = action.chineseCandidates[index]
         statusBannerMessage = "已手動選字：「\(chosen)」"
     }
 

@@ -7,13 +7,13 @@ public final class MixduoInputController: IMKInputController {
     public let engine = DualTrackEngine(customPhraseManager: .shared, habitLearner: .shared)
     public let shiftDetector = ShiftTapDetector(policy: .singleTapEitherShift)
     public let floatingController = FloatingCandidateController()
-    private var candidatePanel: FloatingCandidatePanel?
     private var settings = MixduoSettings.load()
     private var registeredEnglishRevision: Int?
 
     // Vocabulary and habits are shared process-wide objects; only this engine's trie and settings need refreshing.
     override public func activateServer(_ sender: Any!) {
         super.activateServer(sender)
+        MainActor.assumeIsolated { FloatingCandidatePanel.shared.hide() }  // left over from a client that went away
         // Keys are read as Dachen positions, so pin the base layout (users on Dvorak, AZERTY, …).
         (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
         // The Studio runs in another process and may have cleared or edited habits since we last saved.
@@ -33,6 +33,7 @@ public final class MixduoInputController: IMKInputController {
     override public func deactivateServer(_ sender: Any!) {
         commitComposition(sender)
         try? engine.habitLearner.saveLearning()
+        hideCandidatePanel()
         super.deactivateServer(sender)
     }
 
@@ -45,7 +46,7 @@ public final class MixduoInputController: IMKInputController {
     /// Never clears with `setMarkedText("")` here: some clients time out on it and macOS kills the IME.
     /// An empty text still goes through insertText, which ends the client's marked text (e.g. a dropped ㄍ).
     override public func commitComposition(_ sender: Any!) {
-        guard let text = engine.flushComposition() else { return }
+        guard let text = engine.flushComposition() else { return hideCandidatePanel() }
         let client = sender as? IMKTextInput
         executeRenderCommand(floatingController.applyCommit(text: text, bundleIdentifier: client?.bundleIdentifier()), on: client)
     }
@@ -55,10 +56,7 @@ public final class MixduoInputController: IMKInputController {
 
     /// Commits what is being composed, then switches between mixed and pure-English typing.
     private func toggleMode(client: IMKTextInput?, bundleId: String?) {
-        if let text = engine.flushComposition() {
-            let cmd = floatingController.applyCommit(text: text, bundleIdentifier: bundleId)
-            executeRenderCommand(cmd, on: client)
-        }
+        commitComposition(client)
         engine.togglePureEnglishMode()
         showModeIndicator(on: client)
     }
@@ -264,7 +262,7 @@ public final class MixduoInputController: IMKInputController {
     }
 
     private func executeRenderCommand(_ command: ClientRenderCommand, on client: IMKTextInput?) {
-        guard let client = client else { return }
+        guard let client = client else { return hideCandidatePanel() }
         let replacementRange = NSRange(location: NSNotFound, length: NSNotFound)
 
         if let insert = command.insertText {
@@ -300,16 +298,32 @@ public final class MixduoInputController: IMKInputController {
         if needsPanel {
             var lineRect = NSRect.zero
             client.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)
-            let origin: NSPoint? = (lineRect != .zero) ? lineRect.origin : nil
             MainActor.assumeIsolated {
-                let panel = candidatePanel ?? FloatingCandidatePanel(state: state)
-                candidatePanel = panel
-                panel.update(with: state, at: origin)
+                FloatingCandidatePanel.shared.show(state, at: lineRect == .zero ? nil : lineRect, owner: self) { [weak self] index, text in
+                    self?.candidateClicked(at: index, text: text)
+                }
             }
         } else {
-            MainActor.assumeIsolated {
-                candidatePanel?.orderOut(nil)
-            }
+            hideCandidatePanel()
         }
+    }
+
+    private func candidateClicked(at index: Int, text: String) {
+        guard let client = client(), let action = engine.selectClickedCandidate(at: index, showing: text) else { return hideCandidatePanel() }
+        _ = dispatchAction(action, bundleId: client.bundleIdentifier(), client: client)
+    }
+
+    private func hideCandidatePanel() {
+        MainActor.assumeIsolated { FloatingCandidatePanel.shared.hide(owner: self) }
+    }
+
+    override public func hidePalettes() {
+        hideCandidatePanel()
+        super.hidePalettes()
+    }
+
+    override public func inputControllerWillClose() {
+        hideCandidatePanel()
+        super.inputControllerWillClose()
     }
 }
