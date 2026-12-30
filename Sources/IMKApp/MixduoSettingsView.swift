@@ -414,12 +414,15 @@ private struct EnglishAppsRow: View {
                         Text("在這些 App 打字時先用純英文，仍可隨時切換").font(.system(size: 11.5)).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Menu("加入") {
+                    Menu {
                         ForEach(suggestions, id: \.bundleID) { app in
                             Button(app.name) { vm.addEnglishApp(app.bundleID) }
                         }
                         if !suggestions.isEmpty { Divider() }
                         Button("選擇 App…") { vm.chooseEnglishApp() }
+                    } label: {
+                        // Without a colour the title stays white after the system goes from dark to light.
+                        Text("加入").foregroundColor(.primary)
                     }
                     .fixedSize()
                 }
@@ -439,8 +442,8 @@ private struct EnglishAppsRow: View {
     }
 
     private static func name(of id: String) -> String {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return url.deletingPathExtension().lastPathComponent }
-        return AppInputMode.suggestions.first { $0.bundleID == id }?.name ?? "未安裝的 App"
+        if let known = AppInputMode.suggestions.first(where: { $0.bundleID == id }) { return known.name }
+        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.deletingPathExtension().lastPathComponent ?? "未安裝的 App"
     }
 }
 
