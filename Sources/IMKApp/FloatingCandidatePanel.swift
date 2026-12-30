@@ -124,13 +124,19 @@ public struct FloatingCandidateHUDView: View {
             .buttonStyle(.plain)
         }
 
-        if totalPages > 1 {
-            Text("第 \(currentPageIndex + 1)/\(totalPages) 頁 · Space 換頁")
+        if let hint {
+            Text(hint)
                 .font(.system(size: scaled(10.5), weight: .medium, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .fixedSize()
                 .padding(.leading, 6)
         }
+    }
+
+    private var hint: String? {
+        let page = totalPages > 1 ? "第 \(currentPageIndex + 1)/\(totalPages) 頁 · Space 換頁" : nil
+        guard let category = state.symbolCategory else { return page }
+        return [category, page, "` 換類別"].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

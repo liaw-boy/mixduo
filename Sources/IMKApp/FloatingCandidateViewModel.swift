@@ -31,6 +31,8 @@ public struct FloatingCandidateState: Equatable, Sendable {
     public var selectedCandidateIndex: Int
     public var aiRerankedBadgeVisible: Bool
     public var style = CandidateStyle()
+    /// Set while the list is the symbol menu.
+    public var symbolCategory: String?
 
     public init(
         isVisible: Bool = false,
@@ -103,6 +105,7 @@ public final class FloatingCandidateController: @unchecked Sendable {
         chineseCandidates: [String] = [],
         selectedCandidateIndex: Int = 0,
         aiReranked: Bool = false,
+        symbolCategory: String? = nil,
         bundleIdentifier: String? = nil
     ) -> ClientRenderCommand {
         if let bundleIdentifier = bundleIdentifier {
@@ -114,6 +117,7 @@ public final class FloatingCandidateController: @unchecked Sendable {
         state.chineseCandidates = chineseCandidates
         state.selectedCandidateIndex = selectedCandidateIndex
         state.aiRerankedBadgeVisible = aiReranked
+        state.symbolCategory = symbolCategory
 
         let hasContent = !composingText.isEmpty || englishPrediction != nil || !chineseCandidates.isEmpty
         state.isVisible = hasContent
@@ -144,6 +148,7 @@ public final class FloatingCandidateController: @unchecked Sendable {
         state.chineseCandidates = []
         state.selectedCandidateIndex = 0
         state.aiRerankedBadgeVisible = false
+        state.symbolCategory = nil
         state.isVisible = false
         let text = simplifiedOutput ? SimplifiedChinese.convert(text) : text
 

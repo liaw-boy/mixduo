@@ -27,6 +27,7 @@ public struct MixduoSettings: Codable, Equatable {
     /// Bundle identifiers of apps that start in pure English.
     public var englishApps: [String] = []
     public var simplifiedOutput = false
+    public var halfWidthPunctuation = false
 
     public init() {}
 
@@ -58,6 +59,7 @@ public struct MixduoSettings: Codable, Equatable {
         read(.rememberModePerApp, &rememberModePerApp)
         read(.englishApps, &englishApps)
         read(.simplifiedOutput, &simplifiedOutput)
+        read(.halfWidthPunctuation, &halfWidthPunctuation)
         englishApps = AppInputMode.cleaned(englishApps)
     }
 
@@ -112,6 +114,7 @@ public struct MixduoSettings: Codable, Equatable {
         engine.autoPairBrackets = autoPairBrackets
         engine.spaceOpensCandidates = spaceOpensCandidates
         engine.useHomeRowSelectionKeys = homeRowSelectionKeys
+        engine.halfWidthPunctuation = halfWidthPunctuation
         engine.enableDeveloperTerms = enableDeveloperTerms
         engine.aiReranker.isEnabled = aiCorrection
         if aiCorrection { engine.lifecycleManager.enable() } else { engine.lifecycleManager.disable() }

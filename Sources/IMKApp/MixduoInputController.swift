@@ -291,6 +291,7 @@ public final class MixduoInputController: IMKInputController {
                 chineseCandidates: visibleCandidates,
                 selectedCandidateIndex: engine.selectedCandidateIndex,
                 aiReranked: action.aiReranked,
+                symbolCategory: engine.symbolCategoryName,
                 bundleIdentifier: bundleId
             )
             executeRenderCommand(cmd, on: client)

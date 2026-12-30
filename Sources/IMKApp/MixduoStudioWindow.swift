@@ -390,7 +390,8 @@ public final class StudioViewModel: ObservableObject {
             englishPrediction: action.englishPrediction,
             chineseCandidates: action.chineseCandidates,
             selectedCandidateIndex: engine.selectedCandidateIndex,
-            aiReranked: hudState.aiRerankedBadgeVisible
+            aiReranked: hudState.aiRerankedBadgeVisible,
+            symbolCategory: engine.symbolCategoryName
         )
         hudState = floatingController.state
         statusBannerMessage = "已手動選字：「\(chosen)」"
@@ -403,7 +404,8 @@ public final class StudioViewModel: ObservableObject {
             englishPrediction: action.englishPrediction,
             chineseCandidates: action.chineseCandidates,
             selectedCandidateIndex: engine.selectedCandidateIndex,
-            aiReranked: hudState.aiRerankedBadgeVisible
+            aiReranked: hudState.aiRerankedBadgeVisible,
+            symbolCategory: engine.symbolCategoryName
         )
         hudState = floatingController.state
         let idx = engine.selectedCandidateIndex
@@ -430,7 +432,8 @@ public final class StudioViewModel: ObservableObject {
                 englishPrediction: action.englishPrediction,
                 chineseCandidates: action.chineseCandidates,
                 selectedCandidateIndex: engine.selectedCandidateIndex,
-                aiReranked: action.aiReranked
+                aiReranked: action.aiReranked,
+                symbolCategory: engine.symbolCategoryName
             )
             hudState = floatingController.state
             if action.aiReranked {

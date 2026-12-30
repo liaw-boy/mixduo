@@ -74,6 +74,11 @@ public final class DualTrackEngine: @unchecked Sendable {
     /// 當前選字模式鎖定要替換的組字區索引（nil 表示附加符號如 ` 符號表）
     public private(set) var selectingTargetIndex: Int? = nil
     private var isSymbolPaletteActive: Bool = false
+    private var symbolCategoryIndex = 0
+    /// Name of the symbol category being shown, nil when the list holds something else.
+    public var symbolCategoryName: String? {
+        mode == .candidateSelecting && isSymbolPaletteActive ? PunctuationAndSymbolTable.symbolCategories[symbolCategoryIndex].name : nil
+    }
     /// 最近一次透過 Shift + ← / → + Enter 現場圈詞加入的自訂詞彙
     public private(set) var lastAddedCustomPhrase: String? = nil
 
@@ -94,6 +99,7 @@ public final class DualTrackEngine: @unchecked Sendable {
     public var singleIAsEnglish: Bool = false
     public var autoPairBrackets: Bool = false
     public var useHomeRowSelectionKeys: Bool = false
+    public var halfWidthPunctuation: Bool = false
     /// Space with no bopomofo pending opens the candidates like ↓ (macOS Zhuyin) instead of sending the text.
     public var spaceOpensCandidates: Bool = false
     public var autoCommitOnEndingPunctuation: Bool = true
@@ -547,6 +553,7 @@ public final class DualTrackEngine: @unchecked Sendable {
     public func handleEscape() -> EngineAction? {
         if mode == .candidateSelecting {
             mode = .bilingual
+            isSymbolPaletteActive = false
             return buildCompositionAction()
         }
         if (!rawInputBuffer.isEmpty || !currentSyllable.isEmpty) && !committedChineseSegments.isEmpty {
@@ -1199,6 +1206,7 @@ public final class DualTrackEngine: @unchecked Sendable {
     public func handleBackspace() -> EngineAction {
         if mode == .candidateSelecting {
             mode = .bilingual
+            isSymbolPaletteActive = false
         }
         selectionRange = nil
         if rawInputBuffer.isEmpty && committedChineseSegments.isEmpty {
@@ -1308,6 +1316,21 @@ public final class DualTrackEngine: @unchecked Sendable {
         return action
     }
 
+    private func showSymbolCategory(_ index: Int) -> EngineAction {
+        symbolCategoryIndex = index
+        activeCandidates = PunctuationAndSymbolTable.symbolCategories[index].symbols
+        englishAlternative = nil
+        selectedCandidateIndex = 0
+        selectingTargetIndex = nil
+        isSymbolPaletteActive = true
+        mode = .candidateSelecting
+        return EngineAction(
+            type: .showCandidates(activeCandidates),
+            displayText: committedChineseSegments.joined(),
+            chineseCandidates: activeCandidates
+        )
+    }
+
     private func processInput(
         char: Character,
         isShiftPressed: Bool,
@@ -1340,6 +1363,9 @@ public final class DualTrackEngine: @unchecked Sendable {
                     return pageAction
                 }
             }
+            if char == "`", !isShiftPressed, isSymbolPaletteActive {
+                return showSymbolCategory((symbolCategoryIndex + 1) % PunctuationAndSymbolTable.symbolCategories.count)
+            }
             if let pageRelIdx = PunctuationAndSymbolTable.candidateIndex(
                 for: char,
                 enableHomeRow: useHomeRowSelectionKeys
@@ -1347,6 +1373,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                 return selectedAction
             }
             mode = .bilingual
+            isSymbolPaletteActive = false
         }
 
         if spaceOpensCandidates, char == " ", !isShiftPressed, !isCtrlPressed, rawInputBuffer.isEmpty,
@@ -1356,17 +1383,7 @@ public final class DualTrackEngine: @unchecked Sendable {
 
         // 1.3 反引號 ` 呼叫多頁中文標點與特殊符號表（對齊小麥注音 / 新注音）
         if char == "`" && !isShiftPressed && rawInputBuffer.isEmpty {
-            activeCandidates = PunctuationAndSymbolTable.symbolPaletteCandidates
-            englishAlternative = nil
-            selectedCandidateIndex = 0
-            selectingTargetIndex = nil
-            isSymbolPaletteActive = true
-            mode = .candidateSelecting
-            return EngineAction(
-                type: .showCandidates(activeCandidates),
-                displayText: committedChineseSegments.joined(),
-                chineseCandidates: activeCandidates
-            )
+            return showSymbolCategory(0)
         }
 
         // 1.4 傳統注音全形中文標點符號（Shift+, -> ， / Shift+. -> 。自動上屏 / [ ] -> 「 」 / ' -> 、）
@@ -1377,7 +1394,7 @@ public final class DualTrackEngine: @unchecked Sendable {
                isCtrlPressed: isCtrlPressed,
                hasPrecedingChineseContext: !committedChineseSegments.isEmpty
            ) {
-            insertSegmentAtCursor(text: punct.text, reading: "")
+            insertSegmentAtCursor(text: halfWidthPunctuation ? PunctuationAndSymbolTable.halfWidth(punct.text) : punct.text, reading: "")
             if punct.shouldAutoCommitSentence && autoCommitOnEndingPunctuation {
                 if let commitAction = handleEnter() {
                     return commitAction
