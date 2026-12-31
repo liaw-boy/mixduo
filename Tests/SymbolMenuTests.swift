@@ -169,6 +169,8 @@ final class SymbolMenuTests: XCTestCase {
                 characters: characters, charactersIgnoringModifiers: plain, isARepeat: false, keyCode: code
             )))
         }
+        try press("™", "2", code: 19, .option)
+        XCTAssertEqual(studio.engine.rawInputBuffer, "", "Option+number with nothing to pick types no bopomofo")
         try press("j", "j", code: 38)
         try press("i", "i", code: 34)
         try press("3", "3", code: 20)

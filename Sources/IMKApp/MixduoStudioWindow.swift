@@ -844,9 +844,11 @@ final class SandboxInteractiveNSView: NSView {
             let globalIdx = vm.engine.candidatePageIndex * DualTrackEngine.candidatePageSize + pageRelIdx
             if vm.engine.activeCandidates.indices.contains(globalIdx) {
                 vm.selectCandidate(at: globalIdx)
-                needsDisplay = true
-                return
+            } else if let symbol = event.characters {
+                _ = vm.processSymbol(symbol)
             }
+            needsDisplay = true
+            return
         }
         if isOption, let symbol = event.characters, vm.processSymbol(symbol) {
             needsDisplay = true

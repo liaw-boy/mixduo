@@ -33,6 +33,7 @@ final class NumberAfterChineseTests: XCTestCase {
         XCTAssertEqual(run("{ㄧㄥˋ ㄉㄧㄝˊ ㄓˇ ㄕㄥˋ}10␣GB"), "硬碟只剩 10 GB")
         XCTAssertEqual(run("{ㄉㄤˇ ㄢˋ ㄧㄡˇ}25␣MB"), "檔案有 25 MB")      // the typed space survives
         XCTAssertEqual(run("{ㄉㄤˇ ㄢˋ ㄧㄡˇ}25␣MB␣"), "檔案有 25 MB ")
+        XCTAssertEqual(run("{ㄉㄤˇ ㄢˋ ㄧㄡˇ}3␣MB"), "檔案有 3 MB")        // a tone key alone, the same
         XCTAssertEqual(run("{ㄉㄤˇ ㄢˋ ㄧㄡˇ}25MB"), "檔案有 25MB")        // none typed, none added
         XCTAssertEqual(run("{ㄨㄛˇ ㄕˋ}5␣"), "我是之")                 // no unit: still Chinese
         XCTAssertEqual(run("{ㄓㄜˋ ㄍㄜ˙ ㄉㄢ ㄩㄢˊ}"), "這個單元")          // a word of its own
